@@ -105,10 +105,8 @@
 
   <!-- ==================== 2. 메인 앱 껍데기 ==================== -->
   <div id="appShell" class="hidden">
-    <!-- STICKY HEADER (구글 사이트 원본 네이비 통합 디자인) -->
     <header class="sticky top-0 z-40 bg-[#1E3A5F] text-white shadow-md">
       <div class="max-w-[1520px] mx-auto px-3 sm:px-5 lg:px-7">
-        <!-- Top Row -->
         <div class="flex flex-col md:flex-row md:items-center md:justify-between py-3 gap-2.5">
           <div class="flex items-center gap-3 min-w-0">
             <div class="shrink-0 w-9 h-9 rounded-xl bg-white/15 border border-white/20 flex items-center justify-center shadow-inner">
@@ -129,7 +127,6 @@
             </div>
           </div>
 
-          <!-- Top-Right Utilities -->
           <div class="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
             <button type="button" id="btnRefresh" title="서버 최신 데이터 불러오기"
               class="inline-flex items-center gap-1.5 px-3 py-1.5 sm:py-2 rounded-xl text-xs font-bold bg-white/12 hover:bg-white/20 border border-white/20 text-white transition active:scale-[0.98]">
@@ -151,7 +148,6 @@
           </div>
         </div>
 
-        <!-- Desktop 4-Tab Navigation -->
         <nav class="hidden md:flex items-center gap-1.5 pb-2.5 pt-0.5" aria-label="주 메뉴">
           <button type="button" data-tab="main" class="desktop-tab-btn px-4 py-2 rounded-xl text-sm font-bold transition flex items-center gap-2 whitespace-nowrap">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/></svg>
@@ -173,9 +169,7 @@
       </div>
     </header>
 
-    <!-- MAIN WORKSPACE -->
     <main class="max-w-[1520px] mx-auto px-3 sm:px-5 lg:px-7 py-5 pb-24 md:pb-12">
-      <!-- DB 비어 있을 때 초기 데이터 업로드 배너 -->
       <div id="initBanner" class="hidden mb-4 bg-gradient-to-r from-[#EBF0F7] to-emerald-50 border border-[#3B5998]/30 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 shadow-sm">
         <div>
           <strong class="block text-sm font-extrabold text-[#1E3A5F]">📂 저장된 학사일정 데이터가 아직 비어 있습니다.</strong>
@@ -192,7 +186,6 @@
       <section id="tab-days" class="tab-panel hidden animate-fade-in space-y-5"></section>
     </main>
 
-    <!-- MOBILE BOTTOM NAV (4 TABS) -->
     <nav class="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t border-slate-200 shadow-[0_-4px_16px_rgba(15,23,42,0.08)] px-2 py-1.5" aria-label="모바일 하단 메뉴">
       <div class="grid grid-cols-4 gap-1">
         <button type="button" data-tab="main" class="mobile-tab-btn flex flex-col items-center justify-center py-1.5 rounded-xl text-[11px] font-bold transition">
@@ -223,12 +216,17 @@
 
   <script>
     /* ============================================================================
-     * ★ 환경 설정 (현재 깃허브 배포용 API_URL 그대로 유지)
+     * ★ 환경 설정
      * ========================================================================== */
     const APP_CONFIG = {
       API_URL: 'https://script.google.com/macros/s/AKfycbzsx5iq1C8j5VnAZLmlJm1HY6Wcn0ytxLWuW4ry05YwJgc-jCAMEGbNQge3Q39J1zJKTg/exec',
       SCHOOL_NAME: '가덕초중학교',
-      LOCAL_TEST_PIN: '2027'
+      LOCAL_TEST_PIN: '2027',
+      // 나이스(NEIS) 급식 Open API 설정 (충청북도교육청: M10)
+      NEIS_OFFICE_CODE: 'M10',
+      NEIS_SCHOOL_NAME: '가덕초중학교',
+      NEIS_SCHOOL_CODE: '', // 비워두면 자동 조회 후 캐시됨
+      NEIS_KEY: ''          // 선택: 나이스 인증키가 있으면 입력 (없어도 일일 급식 조회 가능)
     };
 
     const ROOMS = ['체육관', '가사실', '기술실', '음악실', '미술실', '과학실', '컴퓨터실', '영어실', '도서실', '진로상담실'];
@@ -241,16 +239,32 @@
 
     const STORAGE_PIN_KEY = 'gadeok_auth_pin_v1';
     const STORAGE_LOCAL_DB = 'gadeok_local_db_v1';
+    const STORAGE_NEIS_CODE = 'gadeok_neis_school_code_v1';
+
+    function todayIso() {
+      const d = new Date();
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    }
+
+    // 현재 날짜 기준으로 월별 탭 기본 학년도·월 자동 계산
+    const _initToday = todayIso();
+    const _initYm = _initToday.slice(0, 7);
+    const _initY = Number(_initYm.slice(0, 4));
+    const _initM = Number(_initYm.slice(5, 7));
+    const _initAy = (_initY === 2026 || (_initY === 2027 && _initM === 1)) ? '2026' : '2027';
 
     const state = {
       mode: 'local',
       pin: '',
       activeTab: 'main',
-      baseDate: todayIso(),
+      baseDate: _initToday,
+      mealDate: _initToday,
+      mealCache: {},
+      neisSchoolCode: APP_CONFIG.NEIS_SCHOOL_CODE || localStorage.getItem(STORAGE_NEIS_CODE) || '',
       mainSearch: '',
       mainRoomFilter: '',
-      monthlyYear: '2027',
-      monthlyYm: '2027-03',
+      monthlyYear: _initAy,
+      monthlyYm: _initYm,
       monthlySide: 'all',
       monthlyRoom: '',
       monthlySearch: '',
@@ -276,11 +290,6 @@
     /* ============================================================================
      * 유틸리티 함수
      * ========================================================================== */
-    function todayIso() {
-      const d = new Date();
-      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    }
-
     function addDays(iso, offset) {
       const [y, m, d] = iso.split('-').map(Number);
       const dt = new Date(y, m - 1, d + offset);
@@ -375,21 +384,102 @@
     }
 
     /* ============================================================================
-     * 백엔드 통신 계층 (Apps Script 단독 / GitHub·Cloudflare Fetch / 로컬 자동 감지)
+     * 나이스(NEIS) 급식 Open API 연동
+     * ========================================================================== */
+    async function resolveNeisSchoolCode() {
+      if (state.neisSchoolCode) return state.neisSchoolCode;
+      const candidates = [APP_CONFIG.NEIS_SCHOOL_NAME, '가덕초등학교', '가덕중학교'];
+      const keyParam = APP_CONFIG.NEIS_KEY ? `&KEY=${encodeURIComponent(APP_CONFIG.NEIS_KEY)}` : '';
+      for (const name of candidates) {
+        try {
+          const url = `https://open.neis.go.kr/hub/schoolInfo?Type=json&ATPT_OFCDC_SC_CODE=${APP_CONFIG.NEIS_OFFICE_CODE}&SCHUL_NM=${encodeURIComponent(name)}${keyParam}`;
+          const res = await fetch(url);
+          if (!res.ok) continue;
+          const json = await res.json();
+          const row = json?.schoolInfo?.[1]?.row?.[0];
+          if (row && row.SD_SCHUL_CODE) {
+            state.neisSchoolCode = row.SD_SCHUL_CODE;
+            localStorage.setItem(STORAGE_NEIS_CODE, row.SD_SCHUL_CODE);
+            return row.SD_SCHUL_CODE;
+          }
+        } catch (e) {}
+      }
+      return '';
+    }
+
+    async function fetchMealForDate(dateStr) {
+      if (state.mealCache[dateStr]) return state.mealCache[dateStr];
+      try {
+        const code = await resolveNeisSchoolCode();
+        if (!code) {
+          state.mealCache[dateStr] = { status: 'error', msg: '학교 코드를 찾을 수 없습니다.' };
+          return state.mealCache[dateStr];
+        }
+        const ymd = dateStr.replace(/-/g, '');
+        const keyParam = APP_CONFIG.NEIS_KEY ? `&KEY=${encodeURIComponent(APP_CONFIG.NEIS_KEY)}` : '';
+        const url = `https://open.neis.go.kr/hub/mealServiceDietInfo?Type=json&ATPT_OFCDC_SC_CODE=${APP_CONFIG.NEIS_OFFICE_CODE}&SD_SCHUL_CODE=${code}&MMEAL_SC_CODE=2&MLSV_YMD=${ymd}${keyParam}`;
+        const res = await fetch(url);
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const json = await res.json();
+        const row = json?.mealServiceDietInfo?.[1]?.row?.[0];
+        if (!row || !row.DDISH_NM) {
+          state.mealCache[dateStr] = { status: 'empty' };
+        } else {
+          const items = row.DDISH_NM
+            .split(/<br\s*\/?>/i)
+            .map(s => s.replace(/\([0-9.\s]+\)/g, '').replace(/\s+/g, ' ').trim())
+            .filter(Boolean);
+          state.mealCache[dateStr] = { status: 'ok', items, cal: row.CAL_INFO || '' };
+        }
+      } catch (e) {
+        state.mealCache[dateStr] = { status: 'error', msg: '급식 정보를 불러오지 못했습니다.' };
+      }
+      return state.mealCache[dateStr];
+    }
+
+    function updateMealCardUI() {
+      const box = document.getElementById('mealCardBody');
+      const dateLbl = document.getElementById('mealDateLabel');
+      if (!box || !dateLbl) return;
+
+      const d = state.mealDate;
+      const isToday = d === todayIso();
+      dateLbl.innerHTML = `${formatKoreanDate(d)} 중식 ${isToday ? '<span class="ml-1 px-1.5 py-0.5 rounded text-[10px] font-extrabold bg-amber-400 text-[#1E3A5F]">오늘</span>' : ''}`;
+
+      const cached = state.mealCache[d];
+      if (!cached) {
+        box.innerHTML = '<div class="py-4 text-center text-xs text-slate-400">급식 정보를 불러오는 중...</div>';
+        fetchMealForDate(d).then(() => {
+          if (state.mealDate === d) updateMealCardUI();
+        });
+        return;
+      }
+
+      if (cached.status === 'ok') {
+        box.innerHTML = `
+          <ul class="space-y-1 text-[13px] font-semibold text-slate-700">
+            ${cached.items.map(it => `<li class="flex items-start gap-1.5"><span class="text-emerald-500 mt-0.5">•</span><span>${esc(it)}</span></li>`).join('')}
+          </ul>
+          ${cached.cal ? `<div class="mt-2.5 pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] font-bold text-slate-400"><span>열량</span><span class="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200">${esc(cached.cal)}</span></div>` : ''}
+        `;
+      } else if (cached.status === 'empty') {
+        box.innerHTML = '<div class="py-4 text-center text-xs text-slate-400">등록된 급식 정보가 없습니다.<br><span class="text-[11px]">(주말 · 공휴일 · 방학)</span></div>';
+      } else {
+        box.innerHTML = `<div class="py-3 text-center text-xs text-slate-400">${esc(cached.msg || '급식 정보를 불러오지 못했습니다.')}</div>`;
+      }
+    }
+
+    /* ============================================================================
+     * 백엔드 통신 계층
      * ========================================================================== */
     function detectMode() {
-      if (typeof google !== 'undefined' && google.script && google.script.run) {
-        state.mode = 'gas_native';
-      } else if (APP_CONFIG.API_URL && APP_CONFIG.API_URL.trim().startsWith('http')) {
-        state.mode = 'gas_fetch';
-      } else {
-        state.mode = 'local';
-      }
+      if (typeof google !== 'undefined' && google.script && google.script.run) state.mode = 'gas_native';
+      else if (APP_CONFIG.API_URL && APP_CONFIG.API_URL.trim().startsWith('http')) state.mode = 'gas_fetch';
+      else state.mode = 'local';
     }
 
     function callApi(action, payload, pinOverride) {
       const pin = pinOverride !== undefined ? pinOverride : state.pin;
-
       if (state.mode === 'gas_native') {
         return new Promise((resolve, reject) => {
           google.script.run
@@ -398,7 +488,6 @@
             .apiBridge({ pin, action, payload: payload || {} });
         });
       }
-
       if (state.mode === 'gas_fetch') {
         return fetch(APP_CONFIG.API_URL.trim(), {
           method: 'POST',
@@ -409,29 +498,14 @@
           return r.json();
         });
       }
-
       return Promise.resolve(handleLocalApi(action, payload || {}, pin));
     }
 
     function loadLocalDb() {
-      try {
-        const raw = localStorage.getItem(STORAGE_LOCAL_DB);
-        if (raw) return JSON.parse(raw);
-      } catch (e) {}
-      return {
-        pin: APP_CONFIG.LOCAL_TEST_PIN,
-        updatedAt: new Date().toISOString(),
-        events: [],
-        notices: {},
-        timetable: [],
-        subjects: { elem: [], mid: [] }
-      };
+      try { const raw = localStorage.getItem(STORAGE_LOCAL_DB); if (raw) return JSON.parse(raw); } catch (e) {}
+      return { pin: APP_CONFIG.LOCAL_TEST_PIN, updatedAt: new Date().toISOString(), events: [], notices: {}, timetable: [], subjects: { elem: [], mid: [] } };
     }
-
-    function saveLocalDb(db) {
-      db.updatedAt = new Date().toISOString();
-      localStorage.setItem(STORAGE_LOCAL_DB, JSON.stringify(db));
-    }
+    function saveLocalDb(db) { db.updatedAt = new Date().toISOString(); localStorage.setItem(STORAGE_LOCAL_DB, JSON.stringify(db)); }
 
     function handleLocalApi(action, payload, pin) {
       const db = loadLocalDb();
@@ -440,53 +514,37 @@
         return { ok: false, code: 'AUTH_FAILED', message: '공용 비밀번호가 올바르지 않습니다. (로컬 테스트 기본값: ' + activePin + ')' };
       }
       if (action === 'verify') return { ok: true, schoolName: APP_CONFIG.SCHOOL_NAME, updatedAt: db.updatedAt };
-      if (action === 'getAll') {
-        return { ok: true, data: { schoolName: APP_CONFIG.SCHOOL_NAME, updatedAt: db.updatedAt, events: db.events, notices: db.notices, timetable: db.timetable, subjects: db.subjects } };
-      }
+      if (action === 'getAll') return { ok: true, data: { schoolName: APP_CONFIG.SCHOOL_NAME, updatedAt: db.updatedAt, events: db.events, notices: db.notices, timetable: db.timetable, subjects: db.subjects } };
       if (action === 'addEvent') {
         const items = Array.isArray(payload.items) ? payload.items : [payload];
-        const created = [];
-        items.forEach(it => {
-          const ev = {
-            id: it.id || ('ev_' + it.date.replace(/-/g, '') + '_' + Math.random().toString(36).slice(2, 8)),
-            date: it.date, side: it.side, title: it.title,
-            rooms: it.rooms || [], mgr: it.mgr || '', joint: !!it.joint, allowDup: !!it.allowDup
-          };
-          db.events.push(ev);
-          created.push(ev);
+        const created = items.map(it => {
+          const ev = { id: it.id || ('ev_' + it.date.replace(/-/g, '') + '_' + Math.random().toString(36).slice(2, 8)), date: it.date, side: it.side, title: it.title, rooms: it.rooms || [], mgr: it.mgr || '', joint: !!it.joint, allowDup: !!it.allowDup };
+          db.events.push(ev); return ev;
         });
-        saveLocalDb(db);
-        return { ok: true, events: created, updatedAt: db.updatedAt };
+        saveLocalDb(db); return { ok: true, events: created, updatedAt: db.updatedAt };
       }
       if (action === 'updateEvent') {
         const idx = db.events.findIndex(e => e.id === payload.id);
         if (idx === -1) return { ok: false, message: '일정을 찾을 수 없습니다.' };
         db.events[idx] = { ...db.events[idx], ...payload };
-        saveLocalDb(db);
-        return { ok: true, event: db.events[idx], updatedAt: db.updatedAt };
+        saveLocalDb(db); return { ok: true, event: db.events[idx], updatedAt: db.updatedAt };
       }
       if (action === 'deleteEvent') {
         db.events = db.events.filter(e => e.id !== payload.id);
-        saveLocalDb(db);
-        return { ok: true, id: payload.id, updatedAt: db.updatedAt };
+        saveLocalDb(db); return { ok: true, id: payload.id, updatedAt: db.updatedAt };
       }
       if (action === 'saveNotice') {
         db.notices[payload.ym] = { e: payload.e || '', m: payload.m || '' };
-        saveLocalDb(db);
-        return { ok: true, ym: payload.ym, updatedAt: db.updatedAt };
+        saveLocalDb(db); return { ok: true, ym: payload.ym, updatedAt: db.updatedAt };
       }
       if (action === 'updateTimetableCell') {
         const target = db.timetable.find(r => r.idx === payload.rowIdx) || db.timetable[payload.rowIdx];
-        if (target && target.cells) {
-          target.cells[payload.roomIdx] = payload.value || '';
-          saveLocalDb(db);
-        }
+        if (target && target.cells) { target.cells[payload.roomIdx] = payload.value || ''; saveLocalDb(db); }
         return { ok: true, updatedAt: db.updatedAt };
       }
       if (action === 'saveSubjects') {
         db.subjects = { elem: payload.elem || [], mid: payload.mid || [] };
-        saveLocalDb(db);
-        return { ok: true, updatedAt: db.updatedAt };
+        saveLocalDb(db); return { ok: true, updatedAt: db.updatedAt };
       }
       if (action === 'importAll') {
         if (payload.mode === 'replace') {
@@ -498,20 +556,12 @@
           const seen = new Set(db.events.map(e => e.date + '|' + e.side + '|' + e.title));
           payload.events.forEach(it => {
             const k = it.date + '|' + it.side + '|' + it.title;
-            if (!seen.has(k)) {
-              seen.add(k);
-              db.events.push({ ...it, id: it.id || ('ev_' + it.date.replace(/-/g, '') + '_' + Math.random().toString(36).slice(2, 8)) });
-            }
+            if (!seen.has(k)) { seen.add(k); db.events.push({ ...it, id: it.id || ('ev_' + it.date.replace(/-/g, '') + '_' + Math.random().toString(36).slice(2, 8)) }); }
           });
         }
-        saveLocalDb(db);
-        return { ok: true, importedEvents: (payload.events || []).length, updatedAt: db.updatedAt };
+        saveLocalDb(db); return { ok: true, importedEvents: (payload.events || []).length, updatedAt: db.updatedAt };
       }
-      if (action === 'changePin') {
-        db.pin = String(payload.newPin || '').trim();
-        saveLocalDb(db);
-        return { ok: true, updatedAt: db.updatedAt };
-      }
+      if (action === 'changePin') { db.pin = String(payload.newPin || '').trim(); saveLocalDb(db); return { ok: true, updatedAt: db.updatedAt }; }
       return { ok: false, message: '지원하지 않는 동작' };
     }
 
@@ -535,10 +585,7 @@
       try {
         const res = await callApi('getAll');
         if (!res.ok) {
-          if (res.code === 'AUTH_FAILED') {
-            logoutApp('공용 비밀번호가 변경되었거나 만료되었습니다. 다시 입력해 주세요.');
-            return false;
-          }
+          if (res.code === 'AUTH_FAILED') { logoutApp('공용 비밀번호가 변경되었거나 만료되었습니다. 다시 입력해 주세요.'); return false; }
           throw new Error(res.message || '데이터 로드 실패');
         }
         state.data = res.data;
@@ -558,16 +605,13 @@
       const btn = document.getElementById('lockSubmitBtn');
       const errBox = document.getElementById('lockError');
       errBox.classList.add('hidden');
-      btn.disabled = true;
-      btn.textContent = '확인 중...';
-
+      btn.disabled = true; btn.textContent = '확인 중...';
       try {
         const res = await callApi('verify', {}, pin);
         if (!res.ok) {
           errBox.textContent = res.message || '비밀번호가 일치하지 않습니다.';
           errBox.classList.remove('hidden');
-          btn.disabled = false;
-          btn.textContent = '접속하기';
+          btn.disabled = false; btn.textContent = '접속하기';
           return;
         }
         state.pin = pin;
@@ -581,11 +625,10 @@
           switchTab(state.activeTab);
         }
       } catch (err) {
-        errBox.textContent = '서버 연결 실패: ' + err.message + ' (API_URL과 Apps Script 배포 설정을 확인해 주세요)';
+        errBox.textContent = '서버 연결 실패: ' + err.message;
         errBox.classList.remove('hidden');
       } finally {
-        btn.disabled = false;
-        btn.textContent = '접속하기';
+        btn.disabled = false; btn.textContent = '접속하기';
       }
     }
 
@@ -596,16 +639,12 @@
       document.getElementById('appShell').classList.add('hidden');
       document.getElementById('lockScreen').classList.remove('hidden');
       document.getElementById('pinInput').value = '';
-      if (msg) {
-        const errBox = document.getElementById('lockError');
-        errBox.textContent = msg;
-        errBox.classList.remove('hidden');
-      }
+      if (msg) { const e = document.getElementById('lockError'); e.textContent = msg; e.classList.remove('hidden'); }
       document.getElementById('pinInput').focus();
     }
 
     /* ============================================================================
-     * 내비게이션 & 공용 일정 행/카드 렌더러 (구글 사이트 원본 디자인)
+     * 내비게이션 & 공용 렌더러
      * ========================================================================== */
     function switchTab(tabId) {
       state.activeTab = tabId;
@@ -646,9 +685,7 @@
         if (hasConflict && conflictRooms.has(room)) {
           return `<span class="inline-flex items-center justify-center gap-0.5 px-1.5 py-0.5 rounded-md text-[11px] font-extrabold bg-[#FEE2E2] text-[#B91C1C] border border-red-400 leading-tight whitespace-nowrap">⚠️ ${esc(room)} 중복</span>`;
         }
-        const cls = side === '초등'
-          ? 'bg-[#FFF9C4] text-[#795500] border-[#FBC02D]'
-          : 'bg-[#E3F2FD] text-[#0D47A1] border-[#64B5F6]';
+        const cls = side === '초등' ? 'bg-[#FFF9C4] text-[#795500] border-[#FBC02D]' : 'bg-[#E3F2FD] text-[#0D47A1] border-[#64B5F6]';
         return `<span class="inline-flex items-center justify-center px-1.5 py-0.5 rounded-md text-[11px] font-bold border leading-tight whitespace-nowrap ${cls}">${esc(room)}</span>`;
       }).join('');
     }
@@ -656,31 +693,20 @@
     function renderHalfCellHtml(dateStr, side, items, conflictRooms) {
       const isElem = side === '초등';
       const hoverTint = isElem ? 'hover:bg-[#FFF9C4]/55' : 'hover:bg-[#E3F2FD]/55';
-      const btnHover = isElem
-        ? 'text-[#795500] border-[#FBC02D]/60 bg-[#FFFDF2] hover:bg-[#FFF9C4]'
-        : 'text-[#0D47A1] border-[#64B5F6]/60 bg-[#F4FAFF] hover:bg-[#E3F2FD]';
+      const btnHover = isElem ? 'text-[#795500] border-[#FBC02D]/60 bg-[#FFFDF2] hover:bg-[#FFF9C4]' : 'text-[#0D47A1] border-[#64B5F6]/60 bg-[#F4FAFF] hover:bg-[#E3F2FD]';
 
       const rowsHtml = items.map((item, idx) => {
         const borderCls = idx < items.length - 1 ? 'border-b border-dashed border-slate-200' : '';
         const hasConflictRoom = !item.joint && !item.allowDup && (item.rooms || []).some(r => conflictRooms.has(r));
-        const jointBadge = item.joint
-          ? `<span class="inline-flex items-center px-1.5 py-0.5 mr-1 rounded text-[10px] font-extrabold bg-[#CCFBF1] text-[#0F766E] border border-[#5EEAD4] align-middle whitespace-nowrap">🤝 공동</span>`
-          : '';
+        const jointBadge = item.joint ? `<span class="inline-flex items-center px-1.5 py-0.5 mr-1 rounded text-[10px] font-extrabold bg-[#CCFBF1] text-[#0F766E] border border-[#5EEAD4] align-middle whitespace-nowrap">🤝 공동</span>` : '';
 
         return `
           <div data-edit-id="${esc(item.id)}"
             class="item-row-grid px-2.5 py-1.5 cursor-pointer rounded-md transition ${borderCls} ${hasConflictRoom ? 'bg-[#FEE2E2]/45 hover:bg-[#FEE2E2]/70' : hoverTint}">
-            <div class="text-[13px] font-medium text-slate-800 leading-snug break-keep min-w-0">
-              ${jointBadge}<span>${esc(item.title)}</span>
-            </div>
-            <div class="flex flex-wrap justify-center gap-1">
-              ${renderRoomChipsHtml(item, side, conflictRooms)}
-            </div>
-            <div class="text-center text-[11px] font-semibold text-slate-500 truncate" title="${esc(item.mgr || '')}">
-              ${esc(item.mgr || '')}
-            </div>
-          </div>
-        `;
+            <div class="text-[13px] font-medium text-slate-800 leading-snug break-keep min-w-0">${jointBadge}<span>${esc(item.title)}</span></div>
+            <div class="flex flex-wrap justify-center gap-1">${renderRoomChipsHtml(item, side, conflictRooms)}</div>
+            <div class="text-center text-[11px] font-semibold text-slate-500 truncate" title="${esc(item.mgr || '')}">${esc(item.mgr || '')}</div>
+          </div>`;
       }).join('');
 
       return `
@@ -688,12 +714,9 @@
           <div class="space-y-0.5">${rowsHtml || '<div class="h-6"></div>'}</div>
           <div class="flex justify-end pt-0.5 pr-1">
             <button type="button" data-add-date="${dateStr}" data-add-side="${side}"
-              class="opacity-55 group-hover/cell:opacity-100 focus:opacity-100 inline-flex items-center gap-0.5 px-2 py-0.5 rounded-lg text-[10px] font-extrabold border transition ${btnHover}">
-              + 추가
-            </button>
+              class="opacity-55 group-hover/cell:opacity-100 focus:opacity-100 inline-flex items-center gap-0.5 px-2 py-0.5 rounded-lg text-[10px] font-extrabold border transition ${btnHover}">+ 추가</button>
           </div>
-        </div>
-      `;
+        </div>`;
     }
 
     function buildSplitTableRow(dateStr, eItems, mItems, dayAll, conflictRooms) {
@@ -719,8 +742,7 @@
           </td>
           <td class="p-0 align-top border-r border-slate-200">${renderHalfCellHtml(dateStr, '초등', eItems, conflictRooms)}</td>
           <td class="p-0 align-top">${renderHalfCellHtml(dateStr, '중등', mItems, conflictRooms)}</td>
-        </tr>
-      `;
+        </tr>`;
     }
 
     function buildMobileDayCard(dateStr, eItems, mItems, dayAll, conflictRooms) {
@@ -741,32 +763,25 @@
       if (dow === 0 || isHol) dateColor = 'text-[#DC2626]';
       else if (dow === 6) dateColor = 'text-[#1D4ED8]';
 
-      const renderSideCard = (side, badgeCls, borderCls, items) => {
-        const listHtml = items.map((item, idx) => `
-          <div data-edit-id="${esc(item.id)}"
-            class="cursor-pointer rounded-lg p-1.5 -mx-1 hover:bg-slate-50 transition ${idx < items.length - 1 ? 'border-b border-dashed border-slate-200 pb-2 mb-2' : ''}">
-            <div class="flex items-start justify-between gap-2">
-              <div class="text-[13px] font-semibold text-slate-800 leading-snug">
-                ${item.joint ? '<span class="inline-flex items-center px-1.5 py-0.5 mr-1 rounded text-[10px] font-extrabold bg-[#CCFBF1] text-[#0F766E] border border-[#5EEAD4]">🤝 공동</span>' : ''}
-                ${esc(item.title)}
+      const renderSideCard = (side, badgeCls, borderCls, items) => `
+        <div class="rounded-xl bg-white/95 border ${borderCls} p-2.5 space-y-1.5">
+          <div class="flex items-center justify-between">
+            <span class="px-2 py-0.5 rounded-md text-[11px] font-extrabold border ${badgeCls}">${side}</span>
+            <button type="button" data-add-date="${dateStr}" data-add-side="${side}"
+              class="px-2 py-0.5 rounded-lg text-[11px] font-extrabold text-[#1E3A5F] bg-slate-100 hover:bg-[#EBF0F7] transition">+ 추가</button>
+          </div>
+          ${items.length ? items.map((item, idx) => `
+            <div data-edit-id="${esc(item.id)}" class="cursor-pointer rounded-lg p-1.5 -mx-1 hover:bg-slate-50 transition ${idx < items.length - 1 ? 'border-b border-dashed border-slate-200 pb-2 mb-2' : ''}">
+              <div class="flex items-start justify-between gap-2">
+                <div class="text-[13px] font-semibold text-slate-800 leading-snug">
+                  ${item.joint ? '<span class="inline-flex items-center px-1.5 py-0.5 mr-1 rounded text-[10px] font-extrabold bg-[#CCFBF1] text-[#0F766E] border border-[#5EEAD4]">🤝 공동</span>' : ''}
+                  ${esc(item.title)}
+                </div>
+                ${item.mgr ? `<span class="shrink-0 text-[11px] font-semibold text-slate-500">${esc(item.mgr)}</span>` : ''}
               </div>
-              ${item.mgr ? `<span class="shrink-0 text-[11px] font-semibold text-slate-500">${esc(item.mgr)}</span>` : ''}
-            </div>
-            ${item.rooms?.length ? `<div class="flex flex-wrap gap-1 mt-1">${renderRoomChipsHtml(item, side, conflictRooms)}</div>` : ''}
-          </div>
-        `).join('');
-
-        return `
-          <div class="rounded-xl bg-white/95 border ${borderCls} p-2.5 space-y-1.5">
-            <div class="flex items-center justify-between">
-              <span class="px-2 py-0.5 rounded-md text-[11px] font-extrabold border ${badgeCls}">${side}</span>
-              <button type="button" data-add-date="${dateStr}" data-add-side="${side}"
-                class="px-2 py-0.5 rounded-lg text-[11px] font-extrabold text-[#1E3A5F] bg-slate-100 hover:bg-[#EBF0F7] transition">+ 추가</button>
-            </div>
-            ${listHtml || '<div class="text-xs text-slate-400 py-0.5">일정 없음</div>'}
-          </div>
-        `;
-      };
+              ${item.rooms?.length ? `<div class="flex flex-wrap gap-1 mt-1">${renderRoomChipsHtml(item, side, conflictRooms)}</div>` : ''}
+            </div>`).join('') : '<div class="text-xs text-slate-400 py-0.5">일정 없음</div>'}
+        </div>`;
 
       return `
         <article class="rounded-2xl border p-3.5 shadow-sm space-y-2.5 ${cardBg}">
@@ -781,8 +796,7 @@
             ${renderSideCard('초등', 'bg-[#FFF9C4] text-[#795500] border-[#FBC02D]', 'border-[#FBC02D]/60', eItems)}
             ${renderSideCard('중등', 'bg-[#E3F2FD] text-[#0D47A1] border-[#64B5F6]', 'border-[#64B5F6]/60', mItems)}
           </div>
-        </article>
-      `;
+        </article>`;
     }
 
     function buildTableShell(rowsHtml) {
@@ -790,50 +804,35 @@
         <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
           <div class="overflow-x-auto custom-scroll">
             <table class="w-full text-left border-collapse table-fixed min-w-[880px]">
-              <colgroup>
-                <col style="width: 126px;" />
-                <col />
-                <col />
-              </colgroup>
+              <colgroup><col style="width: 126px;" /><col /><col /></colgroup>
               <thead>
                 <tr class="bg-[#1E3A5F] text-white">
                   <th class="py-2.5 px-2 text-center text-xs font-extrabold border-r border-white/15 align-middle">날짜</th>
                   <th class="p-0 border-r border-white/20">
-                    <div class="py-1.5 px-3 text-center text-xs font-extrabold bg-[#264673] border-b border-white/15 tracking-wide">
-                      초등 <span class="font-medium text-amber-200/90">(왼쪽)</span>
-                    </div>
-                    <div class="item-row-grid px-2.5 py-1.5 text-[11px] font-bold text-sky-100">
-                      <div>주요 활동 내용</div><div class="text-center">특별실</div><div class="text-center">담당자</div>
-                    </div>
+                    <div class="py-1.5 px-3 text-center text-xs font-extrabold bg-[#264673] border-b border-white/15 tracking-wide">초등 <span class="font-medium text-amber-200/90">(왼쪽)</span></div>
+                    <div class="item-row-grid px-2.5 py-1.5 text-[11px] font-bold text-sky-100"><div>주요 활동 내용</div><div class="text-center">특별실</div><div class="text-center">담당자</div></div>
                   </th>
                   <th class="p-0">
-                    <div class="py-1.5 px-3 text-center text-xs font-extrabold bg-[#1B3354] border-b border-white/15 tracking-wide">
-                      중등 <span class="font-medium text-sky-200/90">(오른쪽)</span>
-                    </div>
-                    <div class="item-row-grid px-2.5 py-1.5 text-[11px] font-bold text-sky-100">
-                      <div>주요 활동 내용</div><div class="text-center">특별실</div><div class="text-center">담당자</div>
-                    </div>
+                    <div class="py-1.5 px-3 text-center text-xs font-extrabold bg-[#1B3354] border-b border-white/15 tracking-wide">중등 <span class="font-medium text-sky-200/90">(오른쪽)</span></div>
+                    <div class="item-row-grid px-2.5 py-1.5 text-[11px] font-bold text-sky-100"><div>주요 활동 내용</div><div class="text-center">특별실</div><div class="text-center">담당자</div></div>
                   </th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-slate-200">${rowsHtml}</tbody>
             </table>
           </div>
-        </div>
-      `;
+        </div>`;
     }
 
     /* ============================================================================
-     * 탭 1: 메인 (2주 일정)
+     * 탭 1: 메인 (2주 일정 + 오늘의 급식)
      * ========================================================================== */
     function renderMainTab() {
       const el = document.getElementById('tab-main');
       const dates = Array.from({ length: 14 }, (_, i) => addDays(state.baseDate, i));
 
       let totalItems = 0, jointDays = 0, conflictCount = 0;
-      const roomUsageList = [];
-      const tableRows = [];
-      const mobileCards = [];
+      const roomUsageList = [], tableRows = [], mobileCards = [];
 
       const filterItem = (it) => {
         if (state.mainRoomFilter && !(it.rooms || []).includes(state.mainRoomFilter)) return false;
@@ -854,36 +853,15 @@
         if (dayObj.all.some(it => it.joint)) jointDays++;
         if (conflictRooms.size > 0) conflictCount += conflictRooms.size;
 
-        // 2주간 특별실 사용 요약 집계
         const byRoom = new Map();
-        dayObj.all.forEach(it => {
-          (it.rooms || []).forEach(r => {
-            if (!byRoom.has(r)) byRoom.set(r, []);
-            byRoom.get(r).push(it);
-          });
-        });
+        dayObj.all.forEach(it => (it.rooms || []).forEach(r => { if (!byRoom.has(r)) byRoom.set(r, []); byRoom.get(r).push(it); }));
         byRoom.forEach((entries, room) => {
-          const isConf = conflictRooms.has(room);
-          const allJoint = entries.length >= 2 && entries.every(x => x.joint);
-          roomUsageList.push({
-            dateStr, label: formatShortDate(dateStr), room, conflict: isConf, allJoint, entries
-          });
+          roomUsageList.push({ dateStr, label: formatShortDate(dateStr), room, conflict: conflictRooms.has(room), allJoint: entries.length >= 2 && entries.every(x => x.joint), entries });
         });
 
         if (i === 0 || i === 7) {
-          tableRows.push(`
-            <tr class="bg-[#EBF0F7]/75">
-              <td colspan="3" class="py-1.5 px-3 text-xs font-extrabold text-[#1E3A5F]">
-                ${i === 0 ? '1주차 (기준일 ~ 7일차)' : '2주차 (8일차 ~ 14일차)'}
-              </td>
-            </tr>
-          `);
-          mobileCards.push(`
-            <div class="flex items-center gap-2 ${i === 7 ? 'pt-2' : ''}">
-              <span class="px-2.5 py-0.5 rounded-full text-xs font-extrabold ${i === 0 ? 'bg-[#1E3A5F]' : 'bg-[#3B5998]'} text-white">${i === 0 ? '1주차' : '2주차'}</span>
-              <div class="h-px bg-slate-200 flex-1"></div>
-            </div>
-          `);
+          tableRows.push(`<tr class="bg-[#EBF0F7]/75"><td colspan="3" class="py-1.5 px-3 text-xs font-extrabold text-[#1E3A5F]">${i === 0 ? '1주차 (기준일 ~ 7일차)' : '2주차 (8일차 ~ 14일차)'}</td></tr>`);
+          mobileCards.push(`<div class="flex items-center gap-2 ${i === 7 ? 'pt-2' : ''}"><span class="px-2.5 py-0.5 rounded-full text-xs font-extrabold ${i === 0 ? 'bg-[#1E3A5F]' : 'bg-[#3B5998]'} text-white">${i === 0 ? '1주차' : '2주차'}</span><div class="h-px bg-slate-200 flex-1"></div></div>`);
         }
 
         tableRows.push(buildSplitTableRow(dateStr, eItems, mItems, dayObj.all, conflictRooms));
@@ -900,25 +878,19 @@
         : roomUsageList.map(u => {
             const first = u.entries[0];
             const boxCls = u.conflict ? 'bg-[#FFF5F5] border-red-300' : u.allJoint ? 'bg-[#F0FDFA] border-[#5EEAD4]' : 'bg-slate-50 border-slate-200';
-            const badge = u.conflict
-              ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-extrabold bg-[#FEE2E2] text-[#B91C1C]">⚠️ 중복</span>'
-              : u.allJoint
-              ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-extrabold bg-[#CCFBF1] text-[#0F766E]">🤝 공동</span>'
+            const badge = u.conflict ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-extrabold bg-[#FEE2E2] text-[#B91C1C]">⚠️ 중복</span>'
+              : u.allJoint ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-extrabold bg-[#CCFBF1] text-[#0F766E]">🤝 공동</span>'
               : `<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-white border border-slate-200 text-slate-600">${first.side}</span>`;
             const titles = u.entries.map(e => `[${e.side === '초등' ? '초' : '중'}] ${e.title}`).join(' / ');
             return `
               <div data-edit-id="${esc(first.id)}" class="p-2.5 rounded-xl border cursor-pointer hover:brightness-95 transition space-y-1 ${boxCls}">
-                <div class="flex items-center justify-between gap-1.5">
-                  <span class="font-extrabold text-slate-800">${u.label} · ${esc(u.room)}</span>
-                  ${badge}
-                </div>
+                <div class="flex items-center justify-between gap-1.5"><span class="font-extrabold text-slate-800">${u.label} · ${esc(u.room)}</span>${badge}</div>
                 <div class="text-[11px] text-slate-600 line-clamp-2 leading-snug">${esc(titles)}</div>
-              </div>
-            `;
+              </div>`;
           }).join('');
 
       el.innerHTML = `
-        <!-- Top Control & Summary Bar -->
+        <!-- Top Control Bar (단순화: 이전 주 / 오늘 / 다음 주) -->
         <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-3.5 sm:p-4 flex flex-col xl:flex-row xl:items-center justify-between gap-3">
           <div class="flex flex-wrap items-center gap-2">
             <label for="mainBaseDate" class="text-xs sm:text-sm font-extrabold text-[#1E3A5F] flex items-center gap-1.5">
@@ -926,24 +898,15 @@
             </label>
             <input type="date" id="mainBaseDate" value="${esc(state.baseDate)}"
               class="px-3 py-1.5 rounded-xl border border-slate-300 text-sm font-bold text-slate-800 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#3B5998] cursor-pointer" />
-            <div class="flex flex-wrap items-center gap-1.5">
-              ${[
-                [todayIso(), '오늘'],
-                ['2026-12-07', '26.12월'],
-                ['2027-03-01', '27.3월 개학'],
-                ['2027-05-01', '27.5월 연휴'],
-                ['2027-10-11', '27.10월']
-              ].map(([d, lbl]) => `
-                <button type="button" data-jump="${d}"
-                  class="px-2.5 py-1.5 rounded-xl text-xs font-bold border transition ${state.baseDate === d ? 'bg-[#1E3A5F] text-white border-[#1E3A5F]' : 'border-slate-200 bg-slate-50 hover:bg-[#EBF0F7] hover:border-[#3B5998] text-slate-700'}">
-                  ${lbl}
-                </button>
-              `).join('')}
+            <div class="inline-flex items-center gap-1">
+              <button type="button" id="btnPrevWeek" class="px-2.5 py-1.5 rounded-xl text-xs font-bold border border-slate-200 bg-slate-50 hover:bg-[#EBF0F7] text-slate-700 transition">◀ 1주 전</button>
+              <button type="button" id="btnJumpToday" class="px-3 py-1.5 rounded-xl text-xs font-extrabold border transition ${state.baseDate === todayIso() ? 'bg-[#1E3A5F] text-white border-[#1E3A5F]' : 'border-slate-200 bg-slate-50 hover:bg-[#EBF0F7] text-slate-700'}">오늘</button>
+              <button type="button" id="btnNextWeek" class="px-2.5 py-1.5 rounded-xl text-xs font-bold border border-slate-200 bg-slate-50 hover:bg-[#EBF0F7] text-slate-700 transition">1주 후 ▶</button>
             </div>
           </div>
 
           <div class="flex flex-wrap items-center gap-2">
-            <select id="mainRoomFilter" class="px-2.5 py-1.5 rounded-xl border border-slate-300 bg-slate-50 text-xs font-bold text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#3B5998]">
+            <select id="mainRoomFilter" class="px-2.5 py-1.5 rounded-xl border border-slate-300 bg-slate-50 text-xs font-bold text-slate-700">
               <option value="">전체 특별실</option>
               ${ROOMS.map(r => `<option value="${r}" ${state.mainRoomFilter === r ? 'selected' : ''}>${r}</option>`).join('')}
             </select>
@@ -957,33 +920,42 @@
           </div>
         </div>
 
-        <!-- Split Workspace -->
         <div class="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
           <div class="xl:col-span-9 space-y-2.5 min-w-0">
             <div class="flex flex-wrap items-center justify-between gap-2 px-1">
               <div class="flex flex-wrap items-center gap-2">
                 <h2 class="text-base sm:text-lg font-extrabold text-[#1E3A5F]">향후 2주간 학사일정</h2>
-                <span class="px-2.5 py-0.5 rounded-xl text-xs font-bold bg-[#EBF0F7] text-[#3B5998]">
-                  ${formatKoreanDate(dates[0])} ~ ${formatKoreanDate(dates[13])}
-                </span>
+                <span class="px-2.5 py-0.5 rounded-xl text-xs font-bold bg-[#EBF0F7] text-[#3B5998]">${formatKoreanDate(dates[0])} ~ ${formatKoreanDate(dates[13])}</span>
               </div>
               <div class="flex items-center gap-3 text-xs text-slate-500 font-medium">
                 <span>• 일정 줄 클릭: 개별 수정·삭제</span>
                 <span class="hidden sm:inline">• 각 칸 <strong class="text-[#1E3A5F]">+ 추가</strong>: 개별 등록</span>
               </div>
             </div>
-
             <div class="hidden lg:block">${buildTableShell(tableRows.join(''))}</div>
             <div class="lg:hidden space-y-2.5">${mobileCards.join('')}</div>
           </div>
 
           <aside class="xl:col-span-3 space-y-4">
-            <!-- Monthly Notice Card -->
+            <!-- 🍱 오늘의 급식 카드 (나이스 자동 연동) -->
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+              <div class="bg-gradient-to-r from-[#1E3A5F] to-[#2B4C7E] px-4 py-3 flex items-center justify-between gap-2">
+                <h3 class="text-sm font-extrabold text-white flex items-center gap-1.5">🍱 오늘의 급식</h3>
+                <div class="inline-flex items-center gap-1">
+                  <button type="button" id="btnMealPrev" title="이전 날" class="px-2 py-0.5 rounded-lg text-xs font-bold bg-white/15 hover:bg-white/25 text-white transition">◀</button>
+                  <button type="button" id="btnMealToday" class="px-2 py-0.5 rounded-lg text-[11px] font-bold bg-white/15 hover:bg-white/25 text-white transition">오늘</button>
+                  <button type="button" id="btnMealNext" title="다음 날" class="px-2 py-0.5 rounded-lg text-xs font-bold bg-white/15 hover:bg-white/25 text-white transition">▶</button>
+                </div>
+              </div>
+              <div class="px-4 py-2 bg-[#EBF0F7]/60 border-b border-slate-100 text-xs font-extrabold text-[#1E3A5F]" id="mealDateLabel"></div>
+              <div id="mealCardBody" class="p-3.5"></div>
+            </div>
+
+            <!-- 이번 달 전달 사항 카드 -->
             <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
               <div class="bg-[#1E3A5F] px-4 py-3 flex items-center justify-between">
                 <h3 class="text-sm font-extrabold text-white">${ymLabel} 전달 사항</h3>
-                <button type="button" data-edit-notice="${curYm}"
-                  class="px-2.5 py-1 rounded-lg text-xs font-bold bg-white/15 hover:bg-white/25 text-white border border-white/20 transition">편집</button>
+                <button type="button" data-edit-notice="${curYm}" class="px-2.5 py-1 rounded-lg text-xs font-bold bg-white/15 hover:bg-white/25 text-white border border-white/20 transition">편집</button>
               </div>
               <div class="p-3.5 space-y-3">
                 <div class="rounded-xl border border-[#FBC02D]/50 bg-[#FFFDF2] p-3 space-y-1">
@@ -997,42 +969,30 @@
               </div>
             </div>
 
-            <!-- 2-Week Room Summary Card -->
+            <!-- 2주간 특별실 사용 요약 -->
             <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
               <div class="px-4 py-3 bg-[#EBF0F7]/75 border-b border-slate-200">
                 <h3 class="text-sm font-extrabold text-[#1E3A5F]">🏫 2주간 특별실 사용 · 중복 요약</h3>
               </div>
               <div class="p-3.5 space-y-2.5 text-xs">${roomSummaryHtml}</div>
             </div>
-
-            <!-- Legend Card -->
-            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-3.5 space-y-2 text-xs text-slate-600">
-              <div class="font-extrabold text-[#1E3A5F]">표시 안내</div>
-              <div class="flex flex-wrap items-center gap-2">
-                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-extrabold bg-[#CCFBF1] text-[#0F766E] border border-[#5EEAD4]">🤝 공동</span>
-                <span>초·중 공동 행사 (중복 경고 제외)</span>
-              </div>
-              <div class="flex flex-wrap items-center gap-2">
-                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-extrabold bg-[#FEE2E2] text-[#B91C1C] border border-red-300">⚠️ 중복</span>
-                <span>비공동 일정 간 동일 특별실 충돌</span>
-              </div>
-            </div>
           </aside>
         </div>
       `;
 
-      el.querySelector('#mainBaseDate').addEventListener('change', e => {
-        if (e.target.value) { state.baseDate = e.target.value; renderMainTab(); }
-      });
-      el.querySelectorAll('[data-jump]').forEach(b => b.addEventListener('click', () => {
-        state.baseDate = b.dataset.jump; renderMainTab();
-      }));
-      el.querySelector('#mainRoomFilter').addEventListener('change', e => {
-        state.mainRoomFilter = e.target.value; renderMainTab();
-      });
-      el.querySelector('#mainSearch').addEventListener('input', e => {
-        state.mainSearch = e.target.value; renderMainTab();
-      });
+      el.querySelector('#mainBaseDate').addEventListener('change', e => { if (e.target.value) { state.baseDate = e.target.value; renderMainTab(); } });
+      el.querySelector('#btnPrevWeek').addEventListener('click', () => { state.baseDate = addDays(state.baseDate, -7); renderMainTab(); });
+      el.querySelector('#btnJumpToday').addEventListener('click', () => { state.baseDate = todayIso(); renderMainTab(); });
+      el.querySelector('#btnNextWeek').addEventListener('click', () => { state.baseDate = addDays(state.baseDate, 7); renderMainTab(); });
+      el.querySelector('#mainRoomFilter').addEventListener('change', e => { state.mainRoomFilter = e.target.value; renderMainTab(); });
+      el.querySelector('#mainSearch').addEventListener('input', e => { state.mainSearch = e.target.value; renderMainTab(); });
+
+      // 급식 날짜 이동 버튼
+      el.querySelector('#btnMealPrev').addEventListener('click', () => { state.mealDate = addDays(state.mealDate, -1); updateMealCardUI(); });
+      el.querySelector('#btnMealToday').addEventListener('click', () => { state.mealDate = todayIso(); updateMealCardUI(); });
+      el.querySelector('#btnMealNext').addEventListener('click', () => { state.mealDate = addDays(state.mealDate, 1); updateMealCardUI(); });
+      updateMealCardUI();
+
       bindScheduleDelegation(el);
     }
 
@@ -1060,8 +1020,7 @@
       if (!months.some(m => m[0] === state.monthlyYm)) state.monthlyYm = state.monthlyYear === '2026' ? '2026-12' : '2027-03';
 
       const [y, m] = state.monthlyYm.split('-').map(Number);
-      const totalDays = daysInMonth(y, m);
-      const dates = Array.from({ length: totalDays }, (_, i) => `${y}-${String(m).padStart(2, '0')}-${String(i + 1).padStart(2, '0')}`);
+      const dates = Array.from({ length: daysInMonth(y, m) }, (_, i) => `${y}-${String(m).padStart(2, '0')}-${String(i + 1).padStart(2, '0')}`);
       const nt = state.data.notices[state.monthlyYm] || { e: '', m: '' };
 
       let totalItemCount = 0, totalRoomCount = 0, conflictDayCount = 0;
@@ -1089,15 +1048,11 @@
         if (state.monthlyOnlyConflicts && conflictRooms.size === 0) return;
         if (state.monthlyOnlyEvents && eItems.length === 0 && mItems.length === 0) return;
         if ((state.monthlyRoom || state.monthlySearch || state.monthlySide !== 'all') && eItems.length === 0 && mItems.length === 0) return;
-
         filteredDays.push({ dateStr, eItems, mItems, dayAll: dayObj.all, conflictRooms });
       });
 
       const bodyHtml = filteredDays.length === 0
-        ? `<div class="bg-white rounded-2xl border border-slate-200 p-10 text-center space-y-1.5">
-             <div class="text-sm sm:text-base font-extrabold text-slate-700">조건에 해당하는 날짜가 없습니다.</div>
-             <p class="text-xs sm:text-sm text-slate-500">검색어 또는 필터를 해제해 보세요.</p>
-           </div>`
+        ? `<div class="bg-white rounded-2xl border border-slate-200 p-10 text-center space-y-1.5"><div class="text-sm sm:text-base font-extrabold text-slate-700">조건에 해당하는 날짜가 없습니다.</div><p class="text-xs sm:text-sm text-slate-500">검색어 또는 필터를 해제해 보세요.</p></div>`
         : state.monthlyView === 'card'
         ? `<div class="space-y-2.5">${filteredDays.map(x => buildMobileDayCard(x.dateStr, x.eItems, x.mItems, x.dayAll, x.conflictRooms)).join('')}</div>`
         : buildTableShell(filteredDays.map(x => buildSplitTableRow(x.dateStr, x.eItems, x.mItems, x.dayAll, x.conflictRooms)).join(''));
@@ -1106,20 +1061,11 @@
         <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-3.5">
           <div class="flex flex-col lg:flex-row lg:items-center gap-3">
             <div class="inline-flex rounded-xl bg-slate-100 p-1 shrink-0 self-start">
-              <button type="button" data-year="2026" class="px-3 py-1.5 rounded-lg text-xs sm:text-sm font-extrabold transition whitespace-nowrap ${state.monthlyYear === '2026' ? 'bg-[#1E3A5F] text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'}">
-                2026학년도 <span class="font-medium opacity-75">(26.2~27.1)</span>
-              </button>
-              <button type="button" data-year="2027" class="px-3 py-1.5 rounded-lg text-xs sm:text-sm font-extrabold transition whitespace-nowrap ${state.monthlyYear === '2027' ? 'bg-[#1E3A5F] text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'}">
-                2027학년도 <span class="font-medium opacity-75">(27.1~28.2)</span>
-              </button>
+              <button type="button" data-year="2026" class="px-3 py-1.5 rounded-lg text-xs sm:text-sm font-extrabold transition whitespace-nowrap ${state.monthlyYear === '2026' ? 'bg-[#1E3A5F] text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'}">2026학년도 <span class="font-medium opacity-75">(26.2~27.1)</span></button>
+              <button type="button" data-year="2027" class="px-3 py-1.5 rounded-lg text-xs sm:text-sm font-extrabold transition whitespace-nowrap ${state.monthlyYear === '2027' ? 'bg-[#1E3A5F] text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'}">2027학년도 <span class="font-medium opacity-75">(27.1~28.2)</span></button>
             </div>
             <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 flex-1">
-              ${months.map(([ym, lbl]) => `
-                <button type="button" data-ym="${ym}"
-                  class="shrink-0 px-3 py-1.5 rounded-xl text-xs sm:text-sm font-bold transition whitespace-nowrap ${state.monthlyYm === ym ? 'bg-[#1E3A5F] text-white shadow-sm' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}">
-                  ${lbl}
-                </button>
-              `).join('')}
+              ${months.map(([ym, lbl]) => `<button type="button" data-ym="${ym}" class="shrink-0 px-3 py-1.5 rounded-xl text-xs sm:text-sm font-bold transition whitespace-nowrap ${state.monthlyYm === ym ? 'bg-[#1E3A5F] text-white shadow-sm' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}">${lbl}</button>`).join('')}
             </div>
           </div>
 
@@ -1127,8 +1073,7 @@
             <div class="flex flex-wrap items-center gap-2">
               <div class="relative w-full sm:w-52">
                 <svg class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
-                <input type="text" id="mSearch" placeholder="활동 · 담당자 검색" value="${esc(state.monthlySearch)}"
-                  class="w-full pl-9 pr-3 py-1.5 rounded-xl border border-slate-300 text-sm bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#3B5998]" />
+                <input type="text" id="mSearch" placeholder="활동 · 담당자 검색" value="${esc(state.monthlySearch)}" class="w-full pl-9 pr-3 py-1.5 rounded-xl border border-slate-300 text-sm bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#3B5998]" />
               </div>
               <select id="mSideFilter" class="px-3 py-1.5 rounded-xl border border-slate-300 bg-slate-50 text-xs sm:text-sm font-bold text-slate-700 cursor-pointer">
                 <option value="all" ${state.monthlySide === 'all' ? 'selected' : ''}>초·중 전체</option>
@@ -1140,29 +1085,22 @@
                 ${ROOMS.map(r => `<option value="${r}" ${state.monthlyRoom === r ? 'selected' : ''}>${r}</option>`).join('')}
               </select>
               <label class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 cursor-pointer select-none">
-                <input type="checkbox" id="mOnlyEv" ${state.monthlyOnlyEvents ? 'checked' : ''} class="w-3.5 h-3.5 rounded text-[#1E3A5F]" />
-                <span class="text-xs font-bold text-slate-700">일정 있는 날만</span>
+                <input type="checkbox" id="mOnlyEv" ${state.monthlyOnlyEvents ? 'checked' : ''} class="w-3.5 h-3.5 rounded text-[#1E3A5F]" /><span class="text-xs font-bold text-slate-700">일정 있는 날만</span>
               </label>
               <label class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-red-200 bg-[#FFF5F5] hover:bg-red-100/60 cursor-pointer select-none">
-                <input type="checkbox" id="mOnlyConf" ${state.monthlyOnlyConflicts ? 'checked' : ''} class="w-3.5 h-3.5 rounded text-red-600" />
-                <span class="text-xs font-extrabold text-[#B91C1C]">⚠️ 중복만 보기</span>
+                <input type="checkbox" id="mOnlyConf" ${state.monthlyOnlyConflicts ? 'checked' : ''} class="w-3.5 h-3.5 rounded text-red-600" /><span class="text-xs font-extrabold text-[#B91C1C]">⚠️ 중복만 보기</span>
               </label>
             </div>
-
             <div class="flex items-center justify-between lg:justify-end gap-2">
               <div class="inline-flex rounded-xl bg-slate-100 p-1">
                 <button type="button" data-view="table" class="px-3 py-1 rounded-lg text-xs font-bold transition ${state.monthlyView === 'table' ? 'bg-white text-[#1E3A5F] shadow-sm' : 'text-slate-500'}">표형</button>
                 <button type="button" data-view="card" class="px-3 py-1 rounded-lg text-xs font-bold transition ${state.monthlyView === 'card' ? 'bg-white text-[#1E3A5F] shadow-sm' : 'text-slate-500'}">카드형</button>
               </div>
-              <button type="button" data-add-date="${state.monthlyYm}-01" data-add-side="초등"
-                class="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold bg-[#1E3A5F] hover:bg-[#3B5998] text-white transition">
-                + 이 달 일정 등록
-              </button>
+              <button type="button" data-add-date="${state.monthlyYm}-01" data-add-side="초등" class="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold bg-[#1E3A5F] hover:bg-[#3B5998] text-white transition">+ 이 달 일정 등록</button>
             </div>
           </div>
         </div>
 
-        <!-- Collapsible Monthly Notice -->
         <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
           <div class="px-4 py-2.5 bg-[#EBF0F7]/70 flex flex-wrap items-center justify-between gap-2">
             <div class="flex flex-wrap items-center gap-2">
@@ -1173,13 +1111,10 @@
               <div class="flex flex-wrap items-center gap-1.5 text-xs font-bold">
                 <span class="px-2 py-0.5 rounded-lg bg-white border border-slate-200 text-slate-700">일정 ${totalItemCount}건</span>
                 <span class="px-2 py-0.5 rounded-lg bg-white border border-slate-200 text-[#3B5998]">특별실 ${totalRoomCount}건</span>
-                ${conflictDayCount > 0
-                  ? `<span class="px-2 py-0.5 rounded-lg bg-[#FEE2E2] text-[#B91C1C]">⚠️ 중복 ${conflictDayCount}일</span>`
-                  : `<span class="px-2 py-0.5 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200">중복 없음</span>`}
+                ${conflictDayCount > 0 ? `<span class="px-2 py-0.5 rounded-lg bg-[#FEE2E2] text-[#B91C1C]">⚠️ 중복 ${conflictDayCount}일</span>` : `<span class="px-2 py-0.5 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200">중복 없음</span>`}
               </div>
             </div>
-            <button type="button" data-edit-notice="${state.monthlyYm}"
-              class="px-2.5 py-1 rounded-lg text-xs font-bold bg-white border border-slate-300 text-[#1E3A5F] hover:bg-slate-50 transition">전달 사항 편집</button>
+            <button type="button" data-edit-notice="${state.monthlyYm}" class="px-2.5 py-1 rounded-lg text-xs font-bold bg-white border border-slate-300 text-[#1E3A5F] hover:bg-slate-50 transition">전달 사항 편집</button>
           </div>
           <div class="${state.monthlyNoticeExpanded ? '' : 'hidden'} p-3.5 border-t border-slate-100">
             <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -1198,11 +1133,7 @@
         ${bodyHtml}
       `;
 
-      el.querySelectorAll('[data-year]').forEach(b => b.addEventListener('click', () => {
-        state.monthlyYear = b.dataset.year;
-        state.monthlyYm = state.monthlyYear === '2026' ? '2026-12' : '2027-03';
-        renderMonthlyTab();
-      }));
+      el.querySelectorAll('[data-year]').forEach(b => b.addEventListener('click', () => { state.monthlyYear = b.dataset.year; state.monthlyYm = state.monthlyYear === '2026' ? '2026-12' : '2027-03'; renderMonthlyTab(); }));
       el.querySelectorAll('[data-ym]').forEach(b => b.addEventListener('click', () => { state.monthlyYm = b.dataset.ym; renderMonthlyTab(); }));
       el.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => { state.monthlyView = b.dataset.view; renderMonthlyTab(); }));
       el.querySelector('#toggleMNotice').addEventListener('click', () => { state.monthlyNoticeExpanded = !state.monthlyNoticeExpanded; renderMonthlyTab(); });
@@ -1238,12 +1169,7 @@
       const tt = state.data.timetable || [];
 
       if (tt.length === 0) {
-        el.innerHTML = `
-          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-10 text-center space-y-3">
-            <p class="text-base font-extrabold text-[#1E3A5F]">등록된 특별실 시간표가 없습니다.</p>
-            <p class="text-xs sm:text-sm text-slate-500">상단 [⚙️ 관리 · 백업]에서 초기 데이터(JSON)를 불러오면 시간표가 자동으로 채워집니다.</p>
-            <button type="button" id="ttGoImport" class="px-4 py-2 rounded-xl text-sm font-extrabold bg-[#1E3A5F] hover:bg-[#3B5998] text-white transition">📂 초기 데이터(JSON) 불러오기</button>
-          </div>`;
+        el.innerHTML = `<div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-10 text-center space-y-3"><p class="text-base font-extrabold text-[#1E3A5F]">등록된 특별실 시간표가 없습니다.</p><p class="text-xs sm:text-sm text-slate-500">상단 [⚙️ 관리 · 백업]에서 초기 데이터(JSON)를 불러오면 시간표가 자동으로 채워집니다.</p><button type="button" id="ttGoImport" class="px-4 py-2 rounded-xl text-sm font-extrabold bg-[#1E3A5F] hover:bg-[#3B5998] text-white transition">📂 초기 데이터(JSON) 불러오기</button></div>`;
         el.querySelector('#ttGoImport').addEventListener('click', triggerJsonImport);
         return;
       }
@@ -1256,11 +1182,8 @@
       if (activeRow) {
         TT_ROOMS.forEach((roomName, rIdx) => {
           const val = (activeRow.cells && activeRow.cells[rIdx]) || '';
-          if (!val) {
-            freeRooms.push({ rIdx, roomName, rec: getExternalRecommendation(activeRow.day, state.finderRowOffset, roomName) });
-          } else {
-            busyRooms.push({ rIdx, roomName, val, kind: classifySubject(val) });
-          }
+          if (!val) freeRooms.push({ rIdx, roomName, rec: getExternalRecommendation(activeRow.day, state.finderRowOffset, roomName) });
+          else busyRooms.push({ rIdx, roomName, val, kind: classifySubject(val) });
         });
       }
       freeRooms.sort((a, b) => (b.rec ? 1 : 0) - (a.rec ? 1 : 0));
@@ -1273,29 +1196,18 @@
       const ttBodyHtml = filteredTt.map(row => {
         const isFirst = !daySeen[row.day];
         daySeen[row.day] = (daySeen[row.day] || 0) + 1;
-        const isLast = daySeen[row.day] === dayCounts[row.day];
-        const borderB = isLast ? 'border-b-2 border-[#1E3A5F]/40' : 'border-b border-slate-200';
-
+        const borderB = daySeen[row.day] === dayCounts[row.day] ? 'border-b-2 border-[#1E3A5F]/40' : 'border-b border-slate-200';
         const cellsHtml = TT_ROOMS.map((rm, rIdx) => {
           const val = (row.cells && row.cells[rIdx]) || '';
           const kind = classifySubject(val);
-          const cellCls = kind === 'elem'
-            ? 'bg-[#FFF9C4] text-[#795500] hover:brightness-95'
-            : kind === 'mid'
-            ? 'bg-[#E3F2FD] text-[#0D47A1] hover:brightness-95'
-            : kind === 'custom'
-            ? 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+          const cellCls = kind === 'elem' ? 'bg-[#FFF9C4] text-[#795500] hover:brightness-95'
+            : kind === 'mid' ? 'bg-[#E3F2FD] text-[#0D47A1] hover:brightness-95'
+            : kind === 'custom' ? 'bg-slate-100 text-slate-700 hover:bg-slate-200'
             : 'bg-white text-slate-300 hover:bg-slate-50';
           const dim = state.ttRoomHighlight && state.ttRoomHighlight !== rm ? 'opacity-30' : '';
           const ring = state.ttRoomHighlight === rm ? 'ring-inset ring-2 ring-[#3B5998]/50' : '';
-          return `
-            <td data-tt-row="${row.idx}" data-tt-col="${rIdx}" title="${rm} · ${val || '공실'}"
-              class="py-1.5 px-1 text-center border-l border-slate-200 cursor-pointer transition select-none ${cellCls} ${dim} ${ring}">
-              <div class="text-[11px] font-extrabold leading-tight break-keep">${val ? esc(val) : '—'}</div>
-            </td>
-          `;
+          return `<td data-tt-row="${row.idx}" data-tt-col="${rIdx}" title="${rm} · ${val || '공실'}" class="py-1.5 px-1 text-center border-l border-slate-200 cursor-pointer transition select-none ${cellCls} ${dim} ${ring}"><div class="text-[11px] font-extrabold leading-tight break-keep">${val ? esc(val) : '—'}</div></td>`;
         }).join('');
-
         return `
           <tr class="${borderB}">
             ${isFirst ? `<td rowspan="${dayCounts[row.day]}" class="py-2 px-2 text-center font-extrabold text-xs text-[#1E3A5F] bg-[#EBF0F7] border-r border-slate-300 align-middle sticky left-0 z-10 whitespace-nowrap">${esc(row.day)}</td>` : ''}
@@ -1304,12 +1216,10 @@
             ${cellsHtml}
             <td class="py-1.5 px-1.5 text-center text-[10px] font-medium text-slate-500 bg-[#F8FAFC] border-l border-slate-200 whitespace-nowrap">${esc(row.eTime)}</td>
             <td class="py-1.5 px-1.5 text-center text-[11px] font-bold text-[#795500] bg-[#F8FAFC] border-l border-slate-200 whitespace-nowrap">${esc(row.ePeriod)}</td>
-          </tr>
-        `;
+          </tr>`;
       }).join('');
 
       el.innerHTML = `
-        <!-- Quick Vacancy Finder -->
         <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
           <div class="bg-gradient-to-r from-[#1E3A5F] to-[#3B5998] px-5 py-3.5 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
@@ -1327,9 +1237,7 @@
               <div class="flex flex-wrap items-center gap-2">
                 <span class="text-xs font-extrabold text-slate-500 w-9">요일</span>
                 <div class="flex flex-wrap items-center gap-1.5">
-                  ${['월', '화', '수', '목', '금'].map(d => `
-                    <button type="button" data-fday="${d}" class="px-3 py-1.5 rounded-xl text-xs sm:text-sm font-extrabold transition ${state.finderDay === d ? 'bg-[#1E3A5F] text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}">${d}요일</button>
-                  `).join('')}
+                  ${['월', '화', '수', '목', '금'].map(d => `<button type="button" data-fday="${d}" class="px-3 py-1.5 rounded-xl text-xs sm:text-sm font-extrabold transition ${state.finderDay === d ? 'bg-[#1E3A5F] text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}">${d}요일</button>`).join('')}
                 </div>
               </div>
               <div class="flex flex-col sm:flex-row sm:items-start gap-2">
@@ -1339,80 +1247,36 @@
                     const active = state.finderRowOffset === i;
                     const lbl = state.finderClock === 'elem' ? (r.ePeriod || r.mPeriod) : r.mPeriod;
                     const tm = state.finderClock === 'elem' ? (r.eTime || r.mTime) : r.mTime;
-                    const activeCls = state.finderClock === 'elem'
-                      ? 'bg-[#FFF9C4] border-[#FBC02D] text-[#795500] ring-1 ring-[#FBC02D]'
-                      : 'bg-[#E3F2FD] border-[#64B5F6] text-[#0D47A1] ring-1 ring-[#64B5F6]';
-                    return `
-                      <button type="button" data-foff="${i}" class="px-2.5 py-1.5 rounded-xl text-left border transition ${active ? activeCls : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'}">
-                        <div class="text-xs font-extrabold leading-tight">${esc(lbl)}</div>
-                        <div class="text-[10px] opacity-80 font-medium">${esc(tm)}</div>
-                      </button>`;
+                    const activeCls = state.finderClock === 'elem' ? 'bg-[#FFF9C4] border-[#FBC02D] text-[#795500] ring-1 ring-[#FBC02D]' : 'bg-[#E3F2FD] border-[#64B5F6] text-[#0D47A1] ring-1 ring-[#64B5F6]';
+                    return `<button type="button" data-foff="${i}" class="px-2.5 py-1.5 rounded-xl text-left border transition ${active ? activeCls : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'}"><div class="text-xs font-extrabold leading-tight">${esc(lbl)}</div><div class="text-[10px] opacity-80 font-medium">${esc(tm)}</div></button>`;
                   }).join('')}
                 </div>
               </div>
             </div>
 
-            ${activeRow ? `
-              <div class="rounded-xl bg-slate-50 border border-slate-200 px-4 py-2 flex flex-wrap items-center gap-2 text-xs sm:text-sm font-bold text-[#1E3A5F]">
-                <span class="px-2 py-0.5 rounded-lg bg-[#1E3A5F] text-white text-xs">${esc(activeRow.day)}</span>
-                <span>초등 ${esc(activeRow.ePeriod || '-')} (${esc(activeRow.eTime || '-')})</span>
-                <span class="text-slate-300">|</span>
-                <span>중등 ${esc(activeRow.mPeriod)} (${esc(activeRow.mTime)})</span>
-              </div>
-            ` : ''}
+            ${activeRow ? `<div class="rounded-xl bg-slate-50 border border-slate-200 px-4 py-2 flex flex-wrap items-center gap-2 text-xs sm:text-sm font-bold text-[#1E3A5F]"><span class="px-2 py-0.5 rounded-lg bg-[#1E3A5F] text-white text-xs">${esc(activeRow.day)}</span><span>초등 ${esc(activeRow.ePeriod || '-')} (${esc(activeRow.eTime || '-')})</span><span class="text-slate-300">|</span><span>중등 ${esc(activeRow.mPeriod)} (${esc(activeRow.mTime)})</span></div>` : ''}
 
             <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
               <div class="space-y-2">
-                <div class="flex items-center justify-between">
-                  <h3 class="text-sm font-extrabold text-emerald-700 flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span> 공실 (사용 가능)</h3>
-                  <span class="px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200">${freeRooms.length}실 공실</span>
-                </div>
+                <div class="flex items-center justify-between"><h3 class="text-sm font-extrabold text-emerald-700 flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span> 공실 (사용 가능)</h3><span class="px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200">${freeRooms.length}실 공실</span></div>
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  ${freeRooms.length === 0
-                    ? '<div class="col-span-full p-4 rounded-xl bg-slate-50 border border-slate-200 text-center text-xs text-slate-500">해당 교시에 빈 특별실이 없습니다.</div>'
-                    : freeRooms.map(({ rIdx, roomName, rec }) => `
-                        <button type="button" data-tt-row="${activeRow.idx}" data-tt-col="${rIdx}"
-                          class="text-left rounded-xl bg-emerald-50/85 hover:bg-emerald-100/75 border border-emerald-300 p-3 transition flex flex-col justify-between gap-1.5">
-                          <div class="flex items-center justify-between gap-2 w-full">
-                            <span class="text-sm font-extrabold text-emerald-800">${roomName}</span>
-                            <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-white text-emerald-700 border border-emerald-300">공실</span>
-                          </div>
-                          ${rec
-                            ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-extrabold bg-[#FFF9C4] text-[#795500] border border-[#FBC02D] self-start">★ ${rec}</span>`
-                            : '<span class="text-[11px] text-emerald-700/80">사용 가능 · 눌러서 배정</span>'}
-                        </button>`).join('')}
+                  ${freeRooms.length === 0 ? '<div class="col-span-full p-4 rounded-xl bg-slate-50 border border-slate-200 text-center text-xs text-slate-500">해당 교시에 빈 특별실이 없습니다.</div>' : freeRooms.map(({ rIdx, roomName, rec }) => `<button type="button" data-tt-row="${activeRow.idx}" data-tt-col="${rIdx}" class="text-left rounded-xl bg-emerald-50/85 hover:bg-emerald-100/75 border border-emerald-300 p-3 transition flex flex-col justify-between gap-1.5"><div class="flex items-center justify-between gap-2 w-full"><span class="text-sm font-extrabold text-emerald-800">${roomName}</span><span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-white text-emerald-700 border border-emerald-300">공실</span></div>${rec ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-extrabold bg-[#FFF9C4] text-[#795500] border border-[#FBC02D] self-start">★ ${rec}</span>` : '<span class="text-[11px] text-emerald-700/80">사용 가능 · 눌러서 배정</span>'}</button>`).join('')}
                 </div>
               </div>
-
               <div class="space-y-2">
-                <div class="flex items-center justify-between">
-                  <h3 class="text-sm font-extrabold text-slate-700 flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-slate-400"></span> 사용 중</h3>
-                  <span class="px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-slate-100 text-slate-600 border border-slate-200">${busyRooms.length}실 사용 중</span>
-                </div>
+                <div class="flex items-center justify-between"><h3 class="text-sm font-extrabold text-slate-700 flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-slate-400"></span> 사용 중</h3><span class="px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-slate-100 text-slate-600 border border-slate-200">${busyRooms.length}실 사용 중</span></div>
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  ${busyRooms.length === 0
-                    ? '<div class="col-span-full p-4 rounded-xl bg-slate-50 border border-slate-200 text-center text-xs text-slate-500">모든 특별실이 공실입니다.</div>'
-                    : busyRooms.map(({ rIdx, roomName, val, kind }) => {
-                        const boxCls = kind === 'elem' ? 'bg-[#FFF9C4]/75 border-[#FBC02D]' : kind === 'mid' ? 'bg-[#E3F2FD]/75 border-[#64B5F6]' : 'bg-slate-100 border-slate-300';
-                        const badgeCls = kind === 'elem' ? 'bg-[#FFF9C4] text-[#795500] border-[#FBC02D]' : kind === 'mid' ? 'bg-[#E3F2FD] text-[#0D47A1] border-[#64B5F6]' : 'bg-slate-100 text-slate-700 border-slate-300';
-                        const tag = kind === 'elem' ? '초등' : kind === 'mid' ? '중등' : '직접';
-                        return `
-                          <button type="button" data-tt-row="${activeRow.idx}" data-tt-col="${rIdx}"
-                            class="text-left rounded-xl border p-3 hover:brightness-95 transition space-y-1 ${boxCls}">
-                            <div class="flex items-center justify-between gap-2 w-full">
-                              <span class="text-xs font-extrabold text-slate-700">${roomName}</span>
-                              <span class="px-1.5 py-0.5 rounded text-[10px] font-extrabold border ${badgeCls}">${tag}</span>
-                            </div>
-                            <div class="text-sm font-extrabold text-slate-900">${esc(val)}</div>
-                          </button>`;
-                      }).join('')}
+                  ${busyRooms.length === 0 ? '<div class="col-span-full p-4 rounded-xl bg-slate-50 border border-slate-200 text-center text-xs text-slate-500">모든 특별실이 공실입니다.</div>' : busyRooms.map(({ rIdx, roomName, val, kind }) => {
+                    const boxCls = kind === 'elem' ? 'bg-[#FFF9C4]/75 border-[#FBC02D]' : kind === 'mid' ? 'bg-[#E3F2FD]/75 border-[#64B5F6]' : 'bg-slate-100 border-slate-300';
+                    const badgeCls = kind === 'elem' ? 'bg-[#FFF9C4] text-[#795500] border-[#FBC02D]' : kind === 'mid' ? 'bg-[#E3F2FD] text-[#0D47A1] border-[#64B5F6]' : 'bg-slate-100 text-slate-700 border-slate-300';
+                    return `<button type="button" data-tt-row="${activeRow.idx}" data-tt-col="${rIdx}" class="text-left rounded-xl border p-3 hover:brightness-95 transition space-y-1 ${boxCls}"><div class="flex items-center justify-between gap-2 w-full"><span class="text-xs font-extrabold text-slate-700">${roomName}</span><span class="px-1.5 py-0.5 rounded text-[10px] font-extrabold border ${badgeCls}">${kind === 'elem' ? '초등' : kind === 'mid' ? '중등' : '직접'}</span></div><div class="text-sm font-extrabold text-slate-900">${esc(val)}</div></button>`;
+                  }).join('')}
                 </div>
               </div>
             </div>
           </div>
         </div>
 
-        <!-- Full Timetable Grid -->
         <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
           <div class="px-5 py-3.5 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             <div>
@@ -1428,18 +1292,12 @@
                 <option value="">특정 특별실 강조 없음</option>
                 ${TT_ROOMS.map(r => `<option value="${r}" ${state.ttRoomHighlight === r ? 'selected' : ''}>${r} 강조</option>`).join('')}
               </select>
-              <button type="button" id="btnOpenSubjects" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold bg-[#1E3A5F] hover:bg-[#3B5998] text-white transition">
-                ⚙️ 과목 목록 관리 (초 ${(state.data.subjects.elem || []).length} · 중 ${(state.data.subjects.mid || []).length})
-              </button>
+              <button type="button" id="btnOpenSubjects" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold bg-[#1E3A5F] hover:bg-[#3B5998] text-white transition">⚙️ 과목 목록 관리 (초 ${(state.data.subjects.elem || []).length} · 중 ${(state.data.subjects.mid || []).length})</button>
             </div>
           </div>
-
           <div class="px-5 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-            ${['all', '월', '화', '수', '목', '금'].map(d => `
-              <button type="button" data-ttday="${d}" class="shrink-0 px-3 py-1 rounded-xl text-xs font-bold transition ${state.ttDayFilter === d ? 'bg-[#1E3A5F] text-white' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'}">${d === 'all' ? '전체 요일' : d + '요일'}</button>
-            `).join('')}
+            ${['all', '월', '화', '수', '목', '금'].map(d => `<button type="button" data-ttday="${d}" class="shrink-0 px-3 py-1 rounded-xl text-xs font-bold transition ${state.ttDayFilter === d ? 'bg-[#1E3A5F] text-white' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'}">${d === 'all' ? '전체 요일' : d + '요일'}</button>`).join('')}
           </div>
-
           <div class="overflow-x-auto custom-scroll">
             <table class="w-full border-collapse min-w-[1100px]">
               <thead>
@@ -1456,47 +1314,6 @@
             </table>
           </div>
         </div>
-
-        <!-- Guide & Revision Checklist -->
-        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5 space-y-2.5">
-            <h3 class="text-sm sm:text-base font-extrabold text-[#1E3A5F]">★ 일회성 외부강사 추천 공간 가이드</h3>
-            <div class="space-y-2 text-xs sm:text-sm text-slate-700">
-              <div class="p-3 rounded-xl bg-[#FFFDF2] border border-[#FBC02D]/50 flex items-start gap-2">
-                <span class="shrink-0 px-2 py-0.5 rounded-md text-[11px] font-extrabold bg-[#FFF9C4] text-[#795500] border border-[#FBC02D]">초등 월~수</span>
-                <span><strong>음악실</strong>(화·수·목 정규 공실) 또는 <strong>미술실</strong>(월·화·수 정규 공실) 우선 활용</span>
-              </div>
-              <div class="p-3 rounded-xl bg-[#FFFDF2] border border-[#FBC02D]/50 flex items-start gap-2">
-                <span class="shrink-0 px-2 py-0.5 rounded-md text-[11px] font-extrabold bg-[#FFF9C4] text-[#795500] border border-[#FBC02D]">초등 수~금 오전</span>
-                <span><strong>가사실</strong> 자유 활용 (월 실과·화 도덕 전담 제외)</span>
-              </div>
-              <div class="p-3 rounded-xl bg-[#F4FAFF] border border-[#64B5F6]/50 flex items-start gap-2">
-                <span class="shrink-0 px-2 py-0.5 rounded-md text-[11px] font-extrabold bg-[#E3F2FD] text-[#0D47A1] border border-[#64B5F6]">중등 전 요일</span>
-                <span><strong>기술실</strong> 우선 활용 (정규 가동률 17.1%로 상시 여유)</span>
-              </div>
-            </div>
-          </div>
-
-          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5 space-y-2.5">
-            <h3 class="text-sm sm:text-base font-extrabold text-[#1E3A5F]">⚠️ 2027학년도 시간표 개편 시 점검 사항</h3>
-            <div class="space-y-2 text-xs sm:text-sm text-slate-700">
-              <div class="p-3 rounded-xl bg-[#FFF5F5] border border-red-200 space-y-1">
-                <div class="text-xs font-extrabold text-[#B91C1C]">15분 실제 겹침 구간 (초·중 시종 차이)</div>
-                <p class="text-xs leading-relaxed">
-                  • <strong>월요일 체육관:</strong> 초등 튼튼체육(15:10~15:50) ↔ 중등 체육방과후(15:35~16:20)<br />
-                  • <strong>수요일 진로상담실:</strong> 초학습코칭(15:10~15:50) ↔ 중등 교과연계특(15:35~16:20)
-                </p>
-              </div>
-              <div class="p-3 rounded-xl bg-[#FFFBEB] border border-amber-200 space-y-1">
-                <div class="text-xs font-extrabold text-amber-800">쉬는 시간 0분 교대 구간 (이동 동선 점검)</div>
-                <p class="text-xs leading-relaxed">
-                  • <strong>월요일 체육관(13:40):</strong> 중2체육 → 초등 튼튼체육<br />
-                  • <strong>수요일 과학실(12:10):</strong> 중1과학 → 초5과학 &nbsp;/&nbsp; <strong>목요일 도서실(10:30):</strong> 초1 → 중1국어
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
       `;
 
       el.querySelectorAll('[data-fday]').forEach(b => b.addEventListener('click', () => { state.finderDay = b.dataset.fday; renderTimetableTab(); }));
@@ -1505,33 +1322,27 @@
       el.querySelectorAll('[data-ttday]').forEach(b => b.addEventListener('click', () => { state.ttDayFilter = b.dataset.ttday; renderTimetableTab(); }));
       el.querySelector('#ttRoomHi').addEventListener('change', e => { state.ttRoomHighlight = e.target.value; renderTimetableTab(); });
       el.querySelector('#btnOpenSubjects').addEventListener('click', openSubjectsModal);
-      el.querySelectorAll('[data-tt-row]').forEach(cell => cell.addEventListener('click', () => {
-        openTimetableCellModal(Number(cell.dataset.ttRow), Number(cell.dataset.ttCol));
-      }));
+      el.querySelectorAll('[data-tt-row]').forEach(cell => cell.addEventListener('click', () => openTimetableCellModal(Number(cell.dataset.ttRow), Number(cell.dataset.ttCol))));
     }
 
     /* ============================================================================
-     * 탭 4: 수업일수 현황 (2027학년도 자동 집계)
+     * 탭 4: 수업일수 현황
      * ========================================================================== */
     function calcSchoolDaysForMonth(ym, side) {
       const [y, m] = ym.split('-').map(Number);
       const last = daysInMonth(y, m);
-      let cnt = 0;
-      const highlights = [];
-
+      let cnt = 0; const highlights = [];
       for (let d = 1; d <= last; d++) {
         const iso = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
         const dow = getDow(iso);
         const items = state.data.events.filter(e => e.date === iso && e.side === side);
         const txt = items.map(i => i.title).join(' ');
-
         items.forEach(i => {
           if (!i.title.includes('여름방학') && !i.title.includes('겨울방학') && highlights.length < 5) {
             const short = i.title.split('(')[0].trim();
             if (short && !highlights.some(h => h.startsWith(short))) highlights.push(`${short}(${m}/${d})`);
           }
         });
-
         if (dow === 0 || dow === 6) continue;
         if (!txt || KEEP_SCHOOL_KW.some(k => txt.includes(k))) { cnt++; continue; }
         if (NON_SCHOOL_KW.some(k => txt.includes(k))) continue;
@@ -1548,8 +1359,7 @@
       const buildSem = (list, semIdx) => {
         let subE = 0, subM = 0;
         const rows = list.map((ym, idx) => {
-          const e = calcSchoolDaysForMonth(ym, '초등');
-          const m = calcSchoolDaysForMonth(ym, '중등');
+          const e = calcSchoolDaysForMonth(ym, '초등'), m = calcSchoolDaysForMonth(ym, '중등');
           subE += e.cnt; subM += m.cnt;
           const pct = Math.min(100, Math.round((e.cnt / 23) * 100));
           const lbl = ym.startsWith('2028') ? `28.${Number(ym.slice(5))}월` : `${Number(ym.slice(5))}월`;
@@ -1559,125 +1369,47 @@
               <td class="py-3 px-4 text-center font-bold text-slate-800">${lbl}</td>
               <td class="py-3 px-4 text-center font-extrabold text-[#795500] bg-[#FFFDF2]/60">${e.cnt}일</td>
               <td class="py-3 px-4 text-center font-extrabold text-[#0D47A1] bg-[#F4FAFF]/60">${m.cnt}일</td>
-              <td class="py-3 px-4 hidden sm:table-cell align-middle">
-                <div class="w-full bg-slate-100 rounded-full h-2.5 overflow-hidden">
-                  <div class="h-full rounded-full ${semIdx === 1 ? 'bg-[#1E3A5F]' : 'bg-[#3B5998]'}" style="width:${pct}%"></div>
-                </div>
-              </td>
+              <td class="py-3 px-4 hidden sm:table-cell align-middle"><div class="w-full bg-slate-100 rounded-full h-2.5 overflow-hidden"><div class="h-full rounded-full ${semIdx === 1 ? 'bg-[#1E3A5F]' : 'bg-[#3B5998]'}" style="width:${pct}%"></div></div></td>
               <td class="py-3 px-4 text-xs sm:text-sm text-slate-600">${esc(e.highlights.join(', ')) || '-'}</td>
-            </tr>
-          `;
+            </tr>`;
         }).join('');
-        return {
-          subE, subM,
-          html: rows + `
-            <tr class="bg-[#EBF0F7]/75 font-extrabold text-[#1E3A5F]">
-              <td colspan="2" class="py-2.5 px-4 text-center">${semIdx}학기 소계</td>
-              <td class="py-2.5 px-4 text-center">${subE}일</td>
-              <td class="py-2.5 px-4 text-center">${subM}일</td>
-              <td class="py-2.5 px-4 hidden sm:table-cell"></td>
-              <td class="py-2.5 px-4 text-xs font-semibold text-[#3B5998]">${semIdx === 1 ? '2027년 3월 ~ 7월' : '2027년 8월 ~ 2028년 2월'}</td>
-            </tr>`
-        };
+        return { subE, subM, html: rows + `<tr class="bg-[#EBF0F7]/75 font-extrabold text-[#1E3A5F]"><td colspan="2" class="py-2.5 px-4 text-center">${semIdx}학기 소계</td><td class="py-2.5 px-4 text-center">${subE}일</td><td class="py-2.5 px-4 text-center">${subM}일</td><td class="py-2.5 px-4 hidden sm:table-cell"></td><td class="py-2.5 px-4 text-xs font-semibold text-[#3B5998]">${semIdx === 1 ? '2027년 3월 ~ 7월' : '2027년 8월 ~ 2028년 2월'}</td></tr>` };
       };
 
-      const g1 = buildSem(sem1, 1);
-      const g2 = buildSem(sem2, 2);
-      const totE = g1.subE + g2.subE;
-      const totM = g1.subM + g2.subM;
-      const isMet = totE >= 190 && totM >= 190;
+      const g1 = buildSem(sem1, 1), g2 = buildSem(sem2, 2);
+      const totE = g1.subE + g2.subE, totM = g1.subM + g2.subM, isMet = totE >= 190 && totM >= 190;
 
       el.innerHTML = `
         <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
-            <div class="text-xs font-extrabold text-slate-500">1학기 수업일수 (3월 ~ 7월)</div>
-            <div class="mt-2 flex items-baseline gap-2">
-              <span class="text-3xl font-extrabold text-[#1E3A5F]">${g1.subE}</span><span class="font-bold text-slate-500">일</span>
-              <span class="text-xs font-semibold text-slate-400">${g1.subE === g1.subM ? '초·중 동일' : `(중등 ${g1.subM}일)`}</span>
-            </div>
-          </div>
-          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
-            <div class="text-xs font-extrabold text-slate-500">2학기 수업일수 (8월 ~ 28.2월)</div>
-            <div class="mt-2 flex items-baseline gap-2">
-              <span class="text-3xl font-extrabold text-[#3B5998]">${g2.subE}</span><span class="font-bold text-slate-500">일</span>
-              <span class="text-xs font-semibold text-slate-400">${g2.subE === g2.subM ? '초·중 동일' : `(중등 ${g2.subM}일)`}</span>
-            </div>
-          </div>
-          <div class="${isMet ? 'bg-emerald-50 border-emerald-400' : 'bg-[#FFF5F5] border-red-400'} rounded-2xl border shadow-sm p-5">
-            <div class="text-xs font-extrabold ${isMet ? 'text-emerald-800' : 'text-[#B91C1C]'}">연간 총 수업일수</div>
-            <div class="mt-2 flex items-baseline gap-2">
-              <span class="text-3xl font-extrabold ${isMet ? 'text-emerald-700' : 'text-[#B91C1C]'}">${totE}</span>
-              <span class="font-bold ${isMet ? 'text-emerald-700' : 'text-[#B91C1C]'}">일</span>
-              ${totE !== totM ? `<span class="text-xs font-bold text-[#0D47A1]">(중등 ${totM}일)</span>` : ''}
-            </div>
-            <div class="mt-2 inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-white/90 ${isMet ? 'text-emerald-700 border border-emerald-300' : 'text-[#B91C1C] border border-red-300'}">
-              ${isMet ? '✓ 법정 기준(190일 이상) 충족' : '⚠️ 법정 190일 미만 — 점검 필요'}
-            </div>
-          </div>
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5"><div class="text-xs font-extrabold text-slate-500">1학기 수업일수 (3월 ~ 7월)</div><div class="mt-2 flex items-baseline gap-2"><span class="text-3xl font-extrabold text-[#1E3A5F]">${g1.subE}</span><span class="font-bold text-slate-500">일</span><span class="text-xs font-semibold text-slate-400">${g1.subE === g1.subM ? '초·중 동일' : `(중등 ${g1.subM}일)`}</span></div></div>
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5"><div class="text-xs font-extrabold text-slate-500">2학기 수업일수 (8월 ~ 28.2월)</div><div class="mt-2 flex items-baseline gap-2"><span class="text-3xl font-extrabold text-[#3B5998]">${g2.subE}</span><span class="font-bold text-slate-500">일</span><span class="text-xs font-semibold text-slate-400">${g2.subE === g2.subM ? '초·중 동일' : `(중등 ${g2.subM}일)`}</span></div></div>
+          <div class="${isMet ? 'bg-emerald-50 border-emerald-400' : 'bg-[#FFF5F5] border-red-400'} rounded-2xl border shadow-sm p-5"><div class="text-xs font-extrabold ${isMet ? 'text-emerald-800' : 'text-[#B91C1C]'}">연간 총 수업일수</div><div class="mt-2 flex items-baseline gap-2"><span class="text-3xl font-extrabold ${isMet ? 'text-emerald-700' : 'text-[#B91C1C]'}">${totE}</span><span class="font-bold ${isMet ? 'text-emerald-700' : 'text-[#B91C1C]'}">일</span></div><div class="mt-2 inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-white/90 ${isMet ? 'text-emerald-700 border border-emerald-300' : 'text-[#B91C1C] border border-red-300'}">${isMet ? '✓ 법정 기준(190일 이상) 충족' : '⚠️ 법정 190일 미만 — 점검 필요'}</div></div>
         </div>
-
         <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-          <div class="bg-[#1E3A5F] px-5 py-3.5 text-white flex flex-wrap items-center justify-between gap-2">
-            <h2 class="text-base font-extrabold">2027학년도 월별 수업일수 현황 (실시간 자동 계산)</h2>
-            <span class="text-xs text-sky-200 font-medium">공휴일 · 재량휴업일 · 방학 변경 시 자동 재계산</span>
-          </div>
+          <div class="bg-[#1E3A5F] px-5 py-3.5 text-white flex flex-wrap items-center justify-between gap-2"><h2 class="text-base font-extrabold">2027학년도 월별 수업일수 현황 (실시간 자동 계산)</h2><span class="text-xs text-sky-200 font-medium">공휴일 · 재량휴업일 · 방학 변경 시 자동 재계산</span></div>
           <div class="overflow-x-auto custom-scroll">
             <table class="w-full text-left border-collapse min-w-[640px]">
-              <thead>
-                <tr class="bg-[#EBF0F7] text-[#1E3A5F] text-xs sm:text-sm font-extrabold border-b border-slate-200">
-                  <th class="py-3 px-4 w-20 text-center">학기</th>
-                  <th class="py-3 px-4 w-24 text-center">월</th>
-                  <th class="py-3 px-4 w-28 text-center">초등 수업일수</th>
-                  <th class="py-3 px-4 w-28 text-center">중등 수업일수</th>
-                  <th class="py-3 px-4 w-32 hidden sm:table-cell">비율</th>
-                  <th class="py-3 px-4">주요 학사 일정 (비고)</th>
-                </tr>
-              </thead>
-              <tbody class="divide-y divide-slate-200 text-sm">
-                ${g1.html}${g2.html}
-                <tr class="${isMet ? 'bg-emerald-50 text-emerald-800' : 'bg-[#FEE2E2] text-[#B91C1C]'} font-extrabold text-sm sm:text-base">
-                  <td colspan="2" class="py-3.5 px-4 text-center">연간 합계</td>
-                  <td class="py-3.5 px-4 text-center">${totE}일</td>
-                  <td class="py-3.5 px-4 text-center">${totM}일</td>
-                  <td class="py-3.5 px-4 hidden sm:table-cell"></td>
-                  <td class="py-3.5 px-4 text-xs sm:text-sm">${isMet ? '법정 수업일수(190일 이상) 충족 ✓' : '법정 190일 미만 — 휴업일·방학 점검 필요'}</td>
-                </tr>
-              </tbody>
+              <thead><tr class="bg-[#EBF0F7] text-[#1E3A5F] text-xs sm:text-sm font-extrabold border-b border-slate-200"><th class="py-3 px-4 w-20 text-center">학기</th><th class="py-3 px-4 w-24 text-center">월</th><th class="py-3 px-4 w-28 text-center">초등 수업일수</th><th class="py-3 px-4 w-28 text-center">중등 수업일수</th><th class="py-3 px-4 w-32 hidden sm:table-cell">비율</th><th class="py-3 px-4">주요 학사 일정 (비고)</th></tr></thead>
+              <tbody class="divide-y divide-slate-200 text-sm">${g1.html}${g2.html}<tr class="${isMet ? 'bg-emerald-50 text-emerald-800' : 'bg-[#FEE2E2] text-[#B91C1C]'} font-extrabold text-sm sm:text-base"><td colspan="2" class="py-3.5 px-4 text-center">연간 합계</td><td class="py-3.5 px-4 text-center">${totE}일</td><td class="py-3.5 px-4 text-center">${totM}일</td><td class="py-3.5 px-4 hidden sm:table-cell"></td><td class="py-3.5 px-4 text-xs sm:text-sm">${isMet ? '법정 수업일수(190일 이상) 충족 ✓' : '법정 190일 미만 — 점검 필요'}</td></tr></tbody>
             </table>
           </div>
-        </div>
-
-        <div class="bg-[#EBF0F7]/70 rounded-2xl border border-[#3B5998]/25 p-4 text-xs sm:text-sm text-slate-700 space-y-1">
-          <div class="font-extrabold text-[#1E3A5F]">[수업일수 법정 기준 및 자동 산정 기준]</div>
-          <p>• 초·중등교육법 시행령 제45조에 따라 초등학교 및 중학교 연간 수업일수는 매 학년 <strong>190일 이상</strong> 확보해야 합니다.</p>
-          <p>• 2027년 3월~2028년 2월 평일 중 공휴일·대체공휴일·재량휴업일·방학·새학년 교육과정 준비기간을 제외해 실시간 집계합니다.</p>
         </div>
       `;
     }
 
     /* ============================================================================
-     * 이벤트 위임 & 모달 (일정 / 전달사항 / 시간표 셀 / 과목 / 관리·백업)
+     * 이벤트 위임 & 모달
      * ========================================================================== */
     function bindScheduleDelegation(container) {
-      container.querySelectorAll('[data-edit-id]').forEach(el => {
-        el.addEventListener('click', () => {
-          const ev = state.data.events.find(x => x.id === el.dataset.editId);
-          if (ev) openEventModal(ev);
-        });
-      });
-      container.querySelectorAll('[data-add-date]').forEach(btn => {
-        btn.addEventListener('click', () => openEventModal({ date: btn.dataset.addDate, side: btn.dataset.addSide }));
-      });
-      container.querySelectorAll('[data-edit-notice]').forEach(btn => {
-        btn.addEventListener('click', () => openNoticeModal(btn.dataset.editNotice));
-      });
+      container.querySelectorAll('[data-edit-id]').forEach(el => el.addEventListener('click', () => {
+        const ev = state.data.events.find(x => x.id === el.dataset.editId);
+        if (ev) openEventModal(ev);
+      }));
+      container.querySelectorAll('[data-add-date]').forEach(btn => btn.addEventListener('click', () => openEventModal({ date: btn.dataset.addDate, side: btn.dataset.addSide })));
+      container.querySelectorAll('[data-edit-notice]').forEach(btn => btn.addEventListener('click', () => openNoticeModal(btn.dataset.editNotice)));
     }
+    function closeModal() { document.getElementById('modalRoot').innerHTML = ''; }
 
-    function closeModal() {
-      document.getElementById('modalRoot').innerHTML = '';
-    }
-
-    // 모달 1: 개별 일정 등록/수정/삭제
     function openEventModal(existingOrPreset) {
       const isEdit = !!(existingOrPreset && existingOrPreset.id);
       const form = {
@@ -1691,113 +1423,48 @@
         allowDup: !!(existingOrPreset && existingOrPreset.allowDup),
         addBoth: false
       };
-
       const root = document.getElementById('modalRoot');
 
       function draw() {
         const conflicts = findConflictsForCandidate(form.date, form.side, form.rooms, form.joint, form.allowDup, form.id);
         const otherSide = form.side === '초등' ? '중등' : '초등';
         const otherBooked = new Set();
-        state.data.events
-          .filter(e => e.date === form.date && e.side === otherSide && e.id !== form.id && !e.joint && !e.allowDup)
-          .forEach(e => (e.rooms || []).forEach(r => otherBooked.add(r)));
+        state.data.events.filter(e => e.date === form.date && e.side === otherSide && e.id !== form.id && !e.joint && !e.allowDup).forEach(e => (e.rooms || []).forEach(r => otherBooked.add(r)));
 
         root.innerHTML = `
           <div id="mBackdrop" class="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/50 backdrop-blur-[2px]">
             <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-xl w-full max-h-[92vh] flex flex-col overflow-hidden animate-fade-in">
-              <div class="bg-[#1E3A5F] px-5 py-3.5 text-white flex items-center justify-between shrink-0">
-                <h3 class="text-base font-extrabold">${isEdit ? '개별 일정 수정 · 삭제' : '개별 일정 등록'}</h3>
-                <button type="button" id="mClose" class="text-white/75 hover:text-white p-1 rounded-lg">✕</button>
-              </div>
+              <div class="bg-[#1E3A5F] px-5 py-3.5 text-white flex items-center justify-between shrink-0"><h3 class="text-base font-extrabold">${isEdit ? '개별 일정 수정 · 삭제' : '개별 일정 등록'}</h3><button type="button" id="mClose" class="text-white/75 hover:text-white p-1">✕</button></div>
               <div class="p-4 sm:p-5 overflow-y-auto custom-scroll space-y-4 flex-1">
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div class="space-y-1">
-                    <label class="text-xs font-extrabold text-slate-600">날짜</label>
-                    <input type="date" id="evDate" value="${esc(form.date)}" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white text-sm font-bold focus:outline-none focus:ring-2 focus:ring-[#3B5998]" />
-                  </div>
-                  <div class="space-y-1">
-                    <label class="text-xs font-extrabold text-slate-600">학교급 선택</label>
-                    <div class="grid grid-cols-2 gap-1.5">
-                      <button type="button" data-side="초등" class="py-2 rounded-xl text-xs font-extrabold border transition ${form.side === '초등' ? 'bg-[#FFF9C4] text-[#795500] border-[#FBC02D] ring-1 ring-[#FBC02D]' : 'bg-white text-slate-600 border-slate-300'}">초등</button>
-                      <button type="button" data-side="중등" class="py-2 rounded-xl text-xs font-extrabold border transition ${form.side === '중등' ? 'bg-[#E3F2FD] text-[#0D47A1] border-[#64B5F6] ring-1 ring-[#64B5F6]' : 'bg-white text-slate-600 border-slate-300'}">중등</button>
-                    </div>
-                  </div>
+                  <div class="space-y-1"><label class="text-xs font-extrabold text-slate-600">날짜</label><input type="date" id="evDate" value="${esc(form.date)}" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white text-sm font-bold" /></div>
+                  <div class="space-y-1"><label class="text-xs font-extrabold text-slate-600">학교급 선택</label><div class="grid grid-cols-2 gap-1.5"><button type="button" data-side="초등" class="py-2 rounded-xl text-xs font-extrabold border transition ${form.side === '초등' ? 'bg-[#FFF9C4] text-[#795500] border-[#FBC02D] ring-1 ring-[#FBC02D]' : 'bg-white text-slate-600 border-slate-300'}">초등</button><button type="button" data-side="중등" class="py-2 rounded-xl text-xs font-extrabold border transition ${form.side === '중등' ? 'bg-[#E3F2FD] text-[#0D47A1] border-[#64B5F6] ring-1 ring-[#64B5F6]' : 'bg-white text-slate-600 border-slate-300'}">중등</button></div></div>
                 </div>
-
-                <div class="space-y-1">
-                  <label class="text-xs font-extrabold text-slate-600">활동 내용</label>
-                  <input type="text" id="evTitle" value="${esc(form.title)}" placeholder="예: 작가와의 만남(1-3교시/전교생/강당)"
-                    class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-[#3B5998]" />
-                </div>
-
-                <div class="space-y-1">
-                  <label class="text-xs font-extrabold text-slate-600">담당자</label>
-                  <input type="text" id="evMgr" value="${esc(form.mgr)}" placeholder="예: 홍길동 (선택 입력)"
-                    class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#3B5998]" />
-                </div>
-
-                <label class="flex items-start gap-2.5 p-3 rounded-xl border border-[#5EEAD4] bg-[#F0FDFA] cursor-pointer select-none">
-                  <input type="checkbox" id="chkJoint" ${form.joint ? 'checked' : ''} class="mt-0.5 w-4 h-4 rounded text-[#0F766E]" />
-                  <div>
-                    <div class="text-xs sm:text-sm font-extrabold text-[#0F766E]">🤝 초·중 공동 행사 (중복 경고 제외)</div>
-                    <div class="text-[11px] text-teal-700/80">입학식, 졸업식, 방학식 등 초·중이 함께 사용하는 행사</div>
-                  </div>
-                </label>
-
-                ${!isEdit && form.joint ? `
-                  <label class="flex items-center gap-2 px-3 py-2 rounded-xl bg-teal-50/60 border border-teal-200 text-xs font-bold text-[#0F766E] cursor-pointer">
-                    <input type="checkbox" id="chkAddBoth" ${form.addBoth ? 'checked' : ''} class="w-4 h-4 rounded text-[#0F766E]" />
-                    ${otherSide} 칸에도 동일 일정 함께 등록
-                  </label>` : ''}
-
+                <div class="space-y-1"><label class="text-xs font-extrabold text-slate-600">활동 내용</label><input type="text" id="evTitle" value="${esc(form.title)}" placeholder="예: 작가와의 만남(1-3교시/전교생/강당)" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-medium" /></div>
+                <div class="space-y-1"><label class="text-xs font-extrabold text-slate-600">담당자</label><input type="text" id="evMgr" value="${esc(form.mgr)}" placeholder="예: 홍길동 (선택 입력)" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm" /></div>
+                <label class="flex items-start gap-2.5 p-3 rounded-xl border border-[#5EEAD4] bg-[#F0FDFA] cursor-pointer select-none"><input type="checkbox" id="chkJoint" ${form.joint ? 'checked' : ''} class="mt-0.5 w-4 h-4 rounded text-[#0F766E]" /><div><div class="text-xs sm:text-sm font-extrabold text-[#0F766E]">🤝 초·중 공동 행사 (중복 경고 제외)</div><div class="text-[11px] text-teal-700/80">입학식, 졸업식, 방학식 등 초·중이 함께 사용하는 행사</div></div></label>
+                ${!isEdit && form.joint ? `<label class="flex items-center gap-2 px-3 py-2 rounded-xl bg-teal-50/60 border border-teal-200 text-xs font-bold text-[#0F766E] cursor-pointer"><input type="checkbox" id="chkAddBoth" ${form.addBoth ? 'checked' : ''} class="w-4 h-4 rounded text-[#0F766E]" />${otherSide} 칸에도 동일 일정 함께 등록</label>` : ''}
                 <div class="space-y-1.5">
-                  <div class="flex items-center justify-between">
-                    <label class="text-xs font-extrabold text-slate-600">사용 특별실 (빨간 테두리는 ${otherSide} 사용 중)</label>
-                    <button type="button" id="btnClearRooms" class="text-[11px] font-bold text-slate-400 hover:text-slate-600">선택 해제</button>
-                  </div>
-                  <div class="flex flex-wrap gap-1.5">
-                    ${ROOMS.map(r => {
-                      const sel = form.rooms.includes(r);
-                      const isConf = otherBooked.has(r) && !form.joint;
-                      let cls = 'bg-white text-slate-600 border-slate-300 hover:bg-slate-50';
-                      if (sel && isConf) cls = 'bg-[#FEE2E2] text-[#B91C1C] border-red-500 font-extrabold ring-1 ring-red-400';
-                      else if (isConf) cls = 'bg-[#FFF5F5] text-[#B91C1C] border-red-300';
-                      else if (sel && form.joint) cls = 'bg-[#CCFBF1] text-[#0F766E] border-[#5EEAD4] font-extrabold';
-                      else if (sel && form.side === '중등') cls = 'bg-[#E3F2FD] text-[#0D47A1] border-[#64B5F6] font-extrabold';
-                      else if (sel) cls = 'bg-[#FFF9C4] text-[#795500] border-[#FBC02D] font-extrabold';
-                      return `<button type="button" data-rm="${r}" class="px-2.5 py-1.5 rounded-xl text-xs border transition ${cls}">${sel && isConf ? '⚠️ ' : ''}${r}</button>`;
-                    }).join('')}
-                  </div>
+                  <div class="flex items-center justify-between"><label class="text-xs font-extrabold text-slate-600">사용 특별실 (빨간 테두리는 ${otherSide} 사용 중)</label><button type="button" id="btnClearRooms" class="text-[11px] font-bold text-slate-400 hover:text-slate-600">선택 해제</button></div>
+                  <div class="flex flex-wrap gap-1.5">${ROOMS.map(r => {
+                    const sel = form.rooms.includes(r), isConf = otherBooked.has(r) && !form.joint;
+                    let cls = 'bg-white text-slate-600 border-slate-300 hover:bg-slate-50';
+                    if (sel && isConf) cls = 'bg-[#FEE2E2] text-[#B91C1C] border-red-500 font-extrabold ring-1 ring-red-400';
+                    else if (isConf) cls = 'bg-[#FFF5F5] text-[#B91C1C] border-red-300';
+                    else if (sel && form.joint) cls = 'bg-[#CCFBF1] text-[#0F766E] border-[#5EEAD4] font-extrabold';
+                    else if (sel && form.side === '중등') cls = 'bg-[#E3F2FD] text-[#0D47A1] border-[#64B5F6] font-extrabold';
+                    else if (sel) cls = 'bg-[#FFF9C4] text-[#795500] border-[#FBC02D] font-extrabold';
+                    return `<button type="button" data-rm="${r}" class="px-2.5 py-1.5 rounded-xl text-xs border transition ${cls}">${sel && isConf ? '⚠️ ' : ''}${r}</button>`;
+                  }).join('')}</div>
                 </div>
-
-                ${conflicts.length > 0 ? `
-                  <div id="evConflictBox" class="rounded-2xl border-2 border-red-400 bg-[#FFF5F5] p-4 space-y-3">
-                    <div class="text-xs sm:text-sm font-extrabold text-[#B91C1C]">⚠️ 특별실 중복 사용이 감지되었습니다</div>
-                    <ul class="text-xs font-semibold text-red-800 space-y-1 list-disc list-inside">
-                      ${conflicts.map(c => `<li><strong>${c.rooms.join(', ')}</strong>: ${otherSide} 「${esc(c.event.title)}」</li>`).join('')}
-                    </ul>
-                    <div class="pt-2 border-t border-red-200 space-y-2">
-                      <button type="button" id="btnSwitchJoint" class="w-full py-2 px-3 rounded-xl text-xs font-extrabold bg-[#0F766E] hover:bg-teal-800 text-white transition">
-                        🤝 초·중 공동 행사로 전환 (경고 즉시 해제)
-                      </button>
-                      <label class="flex items-center gap-2 p-2.5 rounded-xl bg-white border border-red-200 cursor-pointer text-xs font-bold text-slate-700">
-                        <input type="checkbox" id="chkAllowDup" ${form.allowDup ? 'checked' : ''} class="w-4 h-4 rounded text-red-600" />
-                        시간대가 다르거나 사전 협의 완료 (중복 허용하여 등록)
-                      </label>
-                    </div>
-                  </div>` : ''}
+                ${conflicts.length > 0 ? `<div id="evConflictBox" class="rounded-2xl border-2 border-red-400 bg-[#FFF5F5] p-4 space-y-3"><div class="text-xs sm:text-sm font-extrabold text-[#B91C1C]">⚠️ 특별실 중복 사용이 감지되었습니다</div><ul class="text-xs font-semibold text-red-800 space-y-1 list-disc list-inside">${conflicts.map(c => `<li><strong>${c.rooms.join(', ')}</strong>: ${otherSide} 「${esc(c.event.title)}」</li>`).join('')}</ul><div class="pt-2 border-t border-red-200 space-y-2"><button type="button" id="btnSwitchJoint" class="w-full py-2 px-3 rounded-xl text-xs font-extrabold bg-[#0F766E] hover:bg-teal-800 text-white transition">🤝 초·중 공동 행사로 전환 (경고 즉시 해제)</button><label class="flex items-center gap-2 p-2.5 rounded-xl bg-white border border-red-200 cursor-pointer text-xs font-bold text-slate-700"><input type="checkbox" id="chkAllowDup" ${form.allowDup ? 'checked' : ''} class="w-4 h-4 rounded text-red-600" />시간대가 다르거나 사전 협의 완료 (중복 허용하여 등록)</label></div></div>` : ''}
               </div>
-
               <div class="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2 shrink-0">
                 ${isEdit ? '<button type="button" id="btnDelEv" class="px-3 py-1.5 rounded-xl text-xs font-bold text-red-600 hover:bg-red-50 border border-red-200 transition">🗑️ 삭제</button>' : '<span></span>'}
-                <div class="flex items-center gap-2">
-                  <button type="button" id="btnCancelEv" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold text-slate-600 hover:bg-slate-200">취소</button>
-                  <button type="button" id="btnSaveEv" class="px-5 py-2 rounded-xl text-xs sm:text-sm font-extrabold bg-[#1E3A5F] hover:bg-[#3B5998] text-white shadow-sm transition">${isEdit ? '수정 저장' : '등록 저장'}</button>
-                </div>
+                <div class="flex items-center gap-2"><button type="button" id="btnCancelEv" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold text-slate-600 hover:bg-slate-200">취소</button><button type="button" id="btnSaveEv" class="px-5 py-2 rounded-xl text-xs sm:text-sm font-extrabold bg-[#1E3A5F] hover:bg-[#3B5998] text-white shadow-sm transition">${isEdit ? '수정 저장' : '등록 저장'}</button></div>
               </div>
             </div>
-          </div>
-        `;
+          </div>`;
 
         root.querySelector('#mClose').addEventListener('click', closeModal);
         root.querySelector('#btnCancelEv').addEventListener('click', closeModal);
@@ -1807,62 +1474,43 @@
         root.querySelector('#evMgr').addEventListener('input', e => { form.mgr = e.target.value; });
         root.querySelectorAll('[data-side]').forEach(b => b.addEventListener('click', () => { form.side = b.dataset.side; draw(); }));
         root.querySelector('#btnClearRooms').addEventListener('click', () => { form.rooms = []; draw(); });
-        root.querySelectorAll('[data-rm]').forEach(b => b.addEventListener('click', () => {
-          const r = b.dataset.rm;
-          form.rooms = form.rooms.includes(r) ? form.rooms.filter(x => x !== r) : [...form.rooms, r];
-          draw();
-        }));
-        root.querySelector('#chkJoint').addEventListener('change', e => {
-          form.joint = e.target.checked;
-          if (!isEdit && form.joint) form.addBoth = true;
-          draw();
-        });
+        root.querySelectorAll('[data-rm]').forEach(b => b.addEventListener('click', () => { const r = b.dataset.rm; form.rooms = form.rooms.includes(r) ? form.rooms.filter(x => x !== r) : [...form.rooms, r]; draw(); }));
+        root.querySelector('#chkJoint').addEventListener('change', e => { form.joint = e.target.checked; if (!isEdit && form.joint) form.addBoth = true; draw(); });
         root.querySelector('#chkAddBoth')?.addEventListener('change', e => { form.addBoth = e.target.checked; });
         root.querySelector('#chkAllowDup')?.addEventListener('change', e => { form.allowDup = e.target.checked; draw(); });
         root.querySelector('#btnSwitchJoint')?.addEventListener('click', () => { form.joint = true; draw(); });
 
         root.querySelector('#btnDelEv')?.addEventListener('click', async () => {
           if (!confirm('이 일정 1건을 삭제할까요?')) return;
-          const btn = root.querySelector('#btnDelEv');
-          btn.disabled = true; btn.textContent = '삭제 중...';
+          const btn = root.querySelector('#btnDelEv'); btn.disabled = true; btn.textContent = '삭제 중...';
           try {
             const res = await callApi('deleteEvent', { id: form.id });
             if (!res.ok) throw new Error(res.message);
             state.data.events = state.data.events.filter(x => x.id !== form.id);
             state.updatedAt = res.updatedAt || state.updatedAt;
-            updateSyncBadge(); closeModal(); renderAll();
-            showToast('일정을 삭제했습니다.', 'ok');
-          } catch (err) {
-            showToast('삭제 실패: ' + err.message, 'err');
-            btn.disabled = false; btn.textContent = '🗑️ 삭제';
-          }
+            updateSyncBadge(); closeModal(); renderAll(); showToast('일정을 삭제했습니다.', 'ok');
+          } catch (err) { showToast('삭제 실패: ' + err.message, 'err'); btn.disabled = false; btn.textContent = '🗑️ 삭제'; }
         });
 
         root.querySelector('#btnSaveEv').addEventListener('click', async () => {
           if (!form.date) { showToast('날짜를 선택해 주세요.', 'err'); return; }
           if (!form.title.trim()) { showToast('활동 내용을 입력해 주세요.', 'err'); return; }
-          const liveConf = findConflictsForCandidate(form.date, form.side, form.rooms, form.joint, form.allowDup, form.id);
-          if (liveConf.length > 0) {
+          if (findConflictsForCandidate(form.date, form.side, form.rooms, form.joint, form.allowDup, form.id).length > 0) {
             const box = root.querySelector('#evConflictBox');
             if (box) { box.classList.remove('animate-shake'); void box.offsetWidth; box.classList.add('animate-shake'); }
-            showToast('특별실 중복 경고를 해결(공동 전환 또는 중복 허용 체크)해 주세요.', 'err');
-            return;
+            showToast('특별실 중복 경고를 해결해 주세요.', 'err'); return;
           }
-          const btn = root.querySelector('#btnSaveEv');
-          btn.disabled = true; btn.textContent = '저장 중...';
+          const btn = root.querySelector('#btnSaveEv'); btn.disabled = true; btn.textContent = '저장 중...';
           try {
             if (isEdit) {
-              const payload = { id: form.id, date: form.date, side: form.side, title: form.title.trim(), rooms: form.rooms, mgr: form.mgr.trim(), joint: form.joint, allowDup: form.allowDup };
-              const res = await callApi('updateEvent', payload);
+              const res = await callApi('updateEvent', { id: form.id, date: form.date, side: form.side, title: form.title.trim(), rooms: form.rooms, mgr: form.mgr.trim(), joint: form.joint, allowDup: form.allowDup });
               if (!res.ok) throw new Error(res.message);
               const idx = state.data.events.findIndex(x => x.id === form.id);
               if (idx !== -1) state.data.events[idx] = res.event;
               state.updatedAt = res.updatedAt || state.updatedAt;
             } else {
               const items = [{ date: form.date, side: form.side, title: form.title.trim(), rooms: form.rooms, mgr: form.mgr.trim(), joint: form.joint, allowDup: form.allowDup }];
-              if (form.joint && form.addBoth) {
-                items.push({ date: form.date, side: otherSide, title: form.title.trim(), rooms: form.rooms, mgr: form.mgr.trim(), joint: true, allowDup: false });
-              }
+              if (form.joint && form.addBoth) items.push({ date: form.date, side: otherSide, title: form.title.trim(), rooms: form.rooms, mgr: form.mgr.trim(), joint: true, allowDup: false });
               const res = await callApi('addEvent', { items });
               if (!res.ok) throw new Error(res.message);
               (res.events || []).forEach(ev => state.data.events.push(ev));
@@ -1870,141 +1518,59 @@
             }
             updateSyncBadge(); closeModal(); renderAll();
             showToast('저장되었습니다.' + (state.mode !== 'local' ? ' (구글 시트 반영)' : ''), 'ok');
-          } catch (err) {
-            showToast('저장 실패: ' + err.message, 'err');
-            btn.disabled = false; btn.textContent = isEdit ? '수정 저장' : '등록 저장';
-          }
+          } catch (err) { showToast('저장 실패: ' + err.message, 'err'); btn.disabled = false; btn.textContent = isEdit ? '수정 저장' : '등록 저장'; }
         });
       }
-      draw();
-      root.querySelector('#evTitle')?.focus();
+      draw(); root.querySelector('#evTitle')?.focus();
     }
 
-    // 모달 2: 월별 전달 사항 수정
     function openNoticeModal(ym) {
       const cur = state.data.notices[ym] || { e: '', m: '' };
       const label = `${Number(ym.slice(0, 4))}년 ${Number(ym.slice(5, 7))}월`;
       const root = document.getElementById('modalRoot');
-
-      root.innerHTML = `
-        <div id="mBackdrop" class="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/50 backdrop-blur-[2px]">
-          <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-lg w-full overflow-hidden animate-fade-in">
-            <div class="bg-[#1E3A5F] px-5 py-3.5 text-white flex items-center justify-between">
-              <h3 class="text-base font-extrabold">📌 ${label} 전달 사항 수정</h3>
-              <button type="button" id="mClose" class="text-white/75 hover:text-white p-1">✕</button>
-            </div>
-            <div class="p-5 space-y-4">
-              <div class="space-y-1">
-                <label class="text-xs font-extrabold text-[#795500]">[초등] 전달 사항</label>
-                <textarea id="ntElem" rows="4" class="w-full p-3 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#3B5998]">${esc(cur.e)}</textarea>
-              </div>
-              <div class="space-y-1">
-                <label class="text-xs font-extrabold text-[#0D47A1]">[중등] 전달 사항</label>
-                <textarea id="ntMid" rows="4" class="w-full p-3 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#3B5998]">${esc(cur.m)}</textarea>
-              </div>
-            </div>
-            <div class="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex justify-end gap-2">
-              <button type="button" id="ntCancel" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold text-slate-600 hover:bg-slate-200">취소</button>
-              <button type="button" id="ntSave" class="px-5 py-2 rounded-xl text-xs sm:text-sm font-extrabold bg-[#1E3A5F] hover:bg-[#3B5998] text-white">저장</button>
-            </div>
-          </div>
-        </div>
-      `;
-
+      root.innerHTML = `<div id="mBackdrop" class="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/50 backdrop-blur-[2px]"><div class="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-lg w-full overflow-hidden animate-fade-in"><div class="bg-[#1E3A5F] px-5 py-3.5 text-white flex items-center justify-between"><h3 class="text-base font-extrabold">📌 ${label} 전달 사항 수정</h3><button type="button" id="mClose" class="text-white/75 hover:text-white p-1">✕</button></div><div class="p-5 space-y-4"><div class="space-y-1"><label class="text-xs font-extrabold text-[#795500]">[초등] 전달 사항</label><textarea id="ntElem" rows="4" class="w-full p-3 rounded-xl border border-slate-300 text-sm">${esc(cur.e)}</textarea></div><div class="space-y-1"><label class="text-xs font-extrabold text-[#0D47A1]">[중등] 전달 사항</label><textarea id="ntMid" rows="4" class="w-full p-3 rounded-xl border border-slate-300 text-sm">${esc(cur.m)}</textarea></div></div><div class="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex justify-end gap-2"><button type="button" id="ntCancel" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold text-slate-600 hover:bg-slate-200">취소</button><button type="button" id="ntSave" class="px-5 py-2 rounded-xl text-xs sm:text-sm font-extrabold bg-[#1E3A5F] hover:bg-[#3B5998] text-white">저장</button></div></div></div>`;
       root.querySelector('#mClose').addEventListener('click', closeModal);
       root.querySelector('#ntCancel').addEventListener('click', closeModal);
       root.querySelector('#mBackdrop').addEventListener('click', e => { if (e.target.id === 'mBackdrop') closeModal(); });
       root.querySelector('#ntSave').addEventListener('click', async () => {
-        const btn = root.querySelector('#ntSave');
-        const eText = root.querySelector('#ntElem').value.trim();
-        const mText = root.querySelector('#ntMid').value.trim();
-        btn.disabled = true; btn.textContent = '저장 중...';
+        const btn = root.querySelector('#ntSave'); btn.disabled = true; btn.textContent = '저장 중...';
         try {
+          const eText = root.querySelector('#ntElem').value.trim(), mText = root.querySelector('#ntMid').value.trim();
           const res = await callApi('saveNotice', { ym, e: eText, m: mText });
           if (!res.ok) throw new Error(res.message);
           state.data.notices[ym] = { e: eText, m: mText };
           state.updatedAt = res.updatedAt || state.updatedAt;
-          updateSyncBadge(); closeModal(); renderAll();
-          showToast('전달 사항을 저장했습니다.', 'ok');
-        } catch (err) {
-          showToast('저장 실패: ' + err.message, 'err');
-          btn.disabled = false; btn.textContent = '저장';
-        }
+          updateSyncBadge(); closeModal(); renderAll(); showToast('전달 사항을 저장했습니다.', 'ok');
+        } catch (err) { showToast('저장 실패: ' + err.message, 'err'); btn.disabled = false; btn.textContent = '저장'; }
       });
     }
 
-    // 모달 3: 특별실 시간표 셀 편집
     function openTimetableCellModal(rowIdx, roomIdx) {
       const row = state.data.timetable.find(r => r.idx === rowIdx);
       if (!row) return;
-      const curVal = (row.cells && row.cells[roomIdx]) || '';
-      const roomName = TT_ROOMS[roomIdx];
+      const curVal = (row.cells && row.cells[roomIdx]) || '', roomName = TT_ROOMS[roomIdx];
       const root = document.getElementById('modalRoot');
-
-      root.innerHTML = `
-        <div id="mBackdrop" class="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/50 backdrop-blur-[2px]">
-          <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-xl w-full max-h-[90vh] flex flex-col overflow-hidden animate-fade-in">
-            <div class="bg-[#1E3A5F] px-5 py-3.5 text-white flex items-center justify-between shrink-0">
-              <div>
-                <h3 class="text-base font-extrabold">${esc(row.day)} · ${esc(roomName)}</h3>
-                <p class="text-xs text-sky-200 mt-0.5">중등 ${esc(row.mPeriod)}(${esc(row.mTime)}) / 초등 ${esc(row.ePeriod || '-')}(${esc(row.eTime || '-')}) · 현재: ${esc(curVal || '공실')}</p>
-              </div>
-              <button type="button" id="mClose" class="text-white/75 hover:text-white p-1">✕</button>
-            </div>
-            <div class="p-4 sm:p-5 space-y-4 overflow-y-auto custom-scroll flex-1">
-              <div class="flex gap-2">
-                <input type="text" id="ttValInput" value="${esc(curVal)}" placeholder="과목 검색 또는 직접 입력..."
-                  class="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#3B5998]" />
-                <button type="button" id="ttSave" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-extrabold bg-[#1E3A5F] hover:bg-[#3B5998] text-white whitespace-nowrap">적용 저장</button>
-              </div>
-              <div id="ttSubjList" class="space-y-4"></div>
-            </div>
-            <div class="px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between shrink-0">
-              <button type="button" id="ttClear" class="px-3.5 py-2 rounded-xl text-xs font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200">공실로 비우기</button>
-              <button type="button" id="ttCancel" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold text-slate-600 hover:bg-slate-200">닫기</button>
-            </div>
-          </div>
-        </div>
-      `;
-
-      const inp = root.querySelector('#ttValInput');
-      const listBox = root.querySelector('#ttSubjList');
-
+      root.innerHTML = `<div id="mBackdrop" class="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/50 backdrop-blur-[2px]"><div class="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-xl w-full max-h-[90vh] flex flex-col overflow-hidden animate-fade-in"><div class="bg-[#1E3A5F] px-5 py-3.5 text-white flex items-center justify-between shrink-0"><div><h3 class="text-base font-extrabold">${esc(row.day)} · ${esc(roomName)}</h3><p class="text-xs text-sky-200 mt-0.5">중등 ${esc(row.mPeriod)}(${esc(row.mTime)}) / 초등 ${esc(row.ePeriod || '-')}(${esc(row.eTime || '-')})</p></div><button type="button" id="mClose" class="text-white/75 hover:text-white p-1">✕</button></div><div class="p-4 sm:p-5 space-y-4 overflow-y-auto custom-scroll flex-1"><div class="flex gap-2"><input type="text" id="ttValInput" value="${esc(curVal)}" placeholder="과목 검색 또는 직접 입력..." class="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm" /><button type="button" id="ttSave" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-extrabold bg-[#1E3A5F] hover:bg-[#3B5998] text-white whitespace-nowrap">적용 저장</button></div><div id="ttSubjList" class="space-y-4"></div></div><div class="px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between shrink-0"><button type="button" id="ttClear" class="px-3.5 py-2 rounded-xl text-xs font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200">공실로 비우기</button><button type="button" id="ttCancel" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold text-slate-600 hover:bg-slate-200">닫기</button></div></div></div>`;
+      const inp = root.querySelector('#ttValInput'), listBox = root.querySelector('#ttSubjList');
       async function saveCell(val) {
-        const btn = root.querySelector('#ttSave');
-        btn.disabled = true; btn.textContent = '저장 중...';
+        const btn = root.querySelector('#ttSave'); btn.disabled = true; btn.textContent = '저장 중...';
         try {
           const res = await callApi('updateTimetableCell', { rowIdx, roomIdx, value: val });
           if (!res.ok) throw new Error(res.message);
-          row.cells[roomIdx] = val;
-          state.updatedAt = res.updatedAt || state.updatedAt;
+          row.cells[roomIdx] = val; state.updatedAt = res.updatedAt || state.updatedAt;
           updateSyncBadge(); closeModal(); renderTimetableTab();
           showToast(val ? `${roomName}에 '${val}' 배정 완료` : `${roomName} 공실 처리 완료`, 'ok');
-        } catch (err) {
-          showToast('저장 실패: ' + err.message, 'err');
-          btn.disabled = false; btn.textContent = '적용 저장';
-        }
+        } catch (err) { showToast('저장 실패: ' + err.message, 'err'); btn.disabled = false; btn.textContent = '적용 저장'; }
       }
-
       function drawChoices(filter) {
         const q = (filter || '').trim().toLowerCase();
         const eList = (state.data.subjects.elem || []).filter(s => !q || s.toLowerCase().includes(q));
         const mList = (state.data.subjects.mid || []).filter(s => !q || s.toLowerCase().includes(q));
-        const group = (title, dot, cls, list) => !list.length ? '' : `
-          <div class="space-y-1.5">
-            <div class="text-xs font-extrabold text-slate-600 flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full ${dot}"></span>${title} (${list.length})</div>
-            <div class="flex flex-wrap gap-1.5">
-              ${list.map(s => `<button type="button" data-pick="${esc(s)}" class="px-2.5 py-1 rounded-xl text-xs font-bold border transition ${cls} ${s === curVal ? 'ring-2 ring-[#1E3A5F]' : ''}">${esc(s)}</button>`).join('')}
-            </div>
-          </div>`;
-        listBox.innerHTML = (group('초등 과목', 'bg-[#FBC02D]', 'bg-[#FFF9C4] text-[#795500] border-[#FBC02D]', eList)
-          + group('중등 과목', 'bg-[#64B5F6]', 'bg-[#E3F2FD] text-[#0D47A1] border-[#64B5F6]', mList))
-          || '<div class="text-center py-5 text-xs text-slate-400">일치하는 과목이 없습니다. 입력한 내용으로 [적용 저장]을 누르세요.</div>';
+        const group = (title, dot, cls, list) => !list.length ? '' : `<div class="space-y-1.5"><div class="text-xs font-extrabold text-slate-600 flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full ${dot}"></span>${title} (${list.length})</div><div class="flex flex-wrap gap-1.5">${list.map(s => `<button type="button" data-pick="${esc(s)}" class="px-2.5 py-1 rounded-xl text-xs font-bold border transition ${cls} ${s === curVal ? 'ring-2 ring-[#1E3A5F]' : ''}">${esc(s)}</button>`).join('')}</div></div>`;
+        listBox.innerHTML = (group('초등 과목', 'bg-[#FBC02D]', 'bg-[#FFF9C4] text-[#795500] border-[#FBC02D]', eList) + group('중등 과목', 'bg-[#64B5F6]', 'bg-[#E3F2FD] text-[#0D47A1] border-[#64B5F6]', mList)) || '<div class="text-center py-5 text-xs text-slate-400">일치하는 과목이 없습니다.</div>';
         listBox.querySelectorAll('[data-pick]').forEach(b => b.addEventListener('click', () => saveCell(b.dataset.pick)));
       }
-
-      drawChoices('');
-      inp.addEventListener('input', e => drawChoices(e.target.value));
+      drawChoices(''); inp.addEventListener('input', e => drawChoices(e.target.value));
       root.querySelector('#mClose').addEventListener('click', closeModal);
       root.querySelector('#ttCancel').addEventListener('click', closeModal);
       root.querySelector('#mBackdrop').addEventListener('click', e => { if (e.target.id === 'mBackdrop') closeModal(); });
@@ -2013,54 +1579,11 @@
       inp.focus();
     }
 
-    // 모달 4: 과목 목록 관리
     function openSubjectsModal() {
-      const elem = [...(state.data.subjects.elem || [])];
-      const mid = [...(state.data.subjects.mid || [])];
+      const elem = [...(state.data.subjects.elem || [])], mid = [...(state.data.subjects.mid || [])];
       const root = document.getElementById('modalRoot');
-
       function draw() {
-        root.innerHTML = `
-          <div id="mBackdrop" class="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/50 backdrop-blur-[2px]">
-            <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-4xl w-full max-h-[90vh] flex flex-col overflow-hidden animate-fade-in">
-              <div class="bg-[#1E3A5F] px-5 py-3.5 text-white flex items-center justify-between shrink-0">
-                <div>
-                  <h3 class="text-base font-extrabold">⚙️ 과목 목록 관리</h3>
-                  <p class="text-xs text-sky-200 mt-0.5">저장 시 시간표 드롭다운과 초등(노랑)·중등(파랑) 색상에 즉시 반영됩니다.</p>
-                </div>
-                <button type="button" id="mClose" class="text-white/75 hover:text-white p-1">✕</button>
-              </div>
-              <div class="p-4 sm:p-5 overflow-y-auto custom-scroll grid grid-cols-1 md:grid-cols-2 gap-4 flex-1">
-                <div class="rounded-2xl border border-[#FBC02D] bg-[#FFFDF2] p-4 space-y-3">
-                  <div class="flex items-center justify-between">
-                    <h4 class="text-sm font-extrabold text-[#795500]">초등 과목 (자동 연노랑)</h4>
-                    <span class="px-2 py-0.5 rounded-full text-xs font-extrabold bg-[#FFF9C4] text-[#795500] border border-[#FBC02D]">${elem.length}개</span>
-                  </div>
-                  <div class="flex gap-2">
-                    <input type="text" id="addElemIn" placeholder="예: 초2놀이체육" class="flex-1 px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm" />
-                    <button type="button" id="addElemBtn" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-[#795500] text-white">추가</button>
-                  </div>
-                  <div class="flex flex-wrap gap-1.5">${elem.map((s, i) => `<span class="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-bold bg-[#FFF9C4] text-[#795500] border border-[#FBC02D]">${esc(s)} <button type="button" data-del-e="${i}" class="hover:text-red-700 font-extrabold">×</button></span>`).join('')}</div>
-                </div>
-                <div class="rounded-2xl border border-[#64B5F6] bg-[#F4FAFF] p-4 space-y-3">
-                  <div class="flex items-center justify-between">
-                    <h4 class="text-sm font-extrabold text-[#0D47A1]">중등 과목 (자동 연파랑)</h4>
-                    <span class="px-2 py-0.5 rounded-full text-xs font-extrabold bg-[#E3F2FD] text-[#0D47A1] border border-[#64B5F6]">${mid.length}개</span>
-                  </div>
-                  <div class="flex gap-2">
-                    <input type="text" id="addMidIn" placeholder="예: 1음악/예술방과후" class="flex-1 px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm" />
-                    <button type="button" id="addMidBtn" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-[#0D47A1] text-white">추가</button>
-                  </div>
-                  <div class="flex flex-wrap gap-1.5">${mid.map((s, i) => `<span class="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-bold bg-[#E3F2FD] text-[#0D47A1] border border-[#64B5F6]">${esc(s)} <button type="button" data-del-m="${i}" class="hover:text-red-700 font-extrabold">×</button></span>`).join('')}</div>
-                </div>
-              </div>
-              <div class="px-5 py-3 bg-slate-50 border-t border-slate-200 flex justify-end gap-2 shrink-0">
-                <button type="button" id="sbCancel" class="px-4 py-2 rounded-xl text-sm font-bold text-slate-600 hover:bg-slate-200">취소</button>
-                <button type="button" id="sbSave" class="px-5 py-2 rounded-xl text-sm font-extrabold bg-[#1E3A5F] text-white">목록 저장</button>
-              </div>
-            </div>
-          </div>
-        `;
+        root.innerHTML = `<div id="mBackdrop" class="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/50 backdrop-blur-[2px]"><div class="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-4xl w-full max-h-[90vh] flex flex-col overflow-hidden animate-fade-in"><div class="bg-[#1E3A5F] px-5 py-3.5 text-white flex items-center justify-between shrink-0"><h3 class="text-base font-extrabold">⚙️ 과목 목록 관리</h3><button type="button" id="mClose" class="text-white/75 hover:text-white p-1">✕</button></div><div class="p-4 sm:p-5 overflow-y-auto custom-scroll grid grid-cols-1 md:grid-cols-2 gap-4 flex-1"><div class="rounded-2xl border border-[#FBC02D] bg-[#FFFDF2] p-4 space-y-3"><div class="flex items-center justify-between"><h4 class="text-sm font-extrabold text-[#795500]">초등 과목</h4><span class="px-2 py-0.5 rounded-full text-xs font-extrabold bg-[#FFF9C4] text-[#795500] border border-[#FBC02D]">${elem.length}개</span></div><div class="flex gap-2"><input type="text" id="addElemIn" placeholder="예: 초2놀이체육" class="flex-1 px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm" /><button type="button" id="addElemBtn" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-[#795500] text-white">추가</button></div><div class="flex flex-wrap gap-1.5">${elem.map((s, i) => `<span class="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-bold bg-[#FFF9C4] text-[#795500] border border-[#FBC02D]">${esc(s)} <button type="button" data-del-e="${i}" class="hover:text-red-700 font-extrabold">×</button></span>`).join('')}</div></div><div class="rounded-2xl border border-[#64B5F6] bg-[#F4FAFF] p-4 space-y-3"><div class="flex items-center justify-between"><h4 class="text-sm font-extrabold text-[#0D47A1]">중등 과목</h4><span class="px-2 py-0.5 rounded-full text-xs font-extrabold bg-[#E3F2FD] text-[#0D47A1] border border-[#64B5F6]">${mid.length}개</span></div><div class="flex gap-2"><input type="text" id="addMidIn" placeholder="예: 1음악/예술방과후" class="flex-1 px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm" /><button type="button" id="addMidBtn" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-[#0D47A1] text-white">추가</button></div><div class="flex flex-wrap gap-1.5">${mid.map((s, i) => `<span class="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-bold bg-[#E3F2FD] text-[#0D47A1] border border-[#64B5F6]">${esc(s)} <button type="button" data-del-m="${i}" class="hover:text-red-700 font-extrabold">×</button></span>`).join('')}</div></div></div><div class="px-5 py-3 bg-slate-50 border-t border-slate-200 flex justify-end gap-2 shrink-0"><button type="button" id="sbCancel" class="px-4 py-2 rounded-xl text-sm font-bold text-slate-600 hover:bg-slate-200">취소</button><button type="button" id="sbSave" class="px-5 py-2 rounded-xl text-sm font-extrabold bg-[#1E3A5F] text-white">목록 저장</button></div></div></div>`;
         root.querySelector('#mClose').addEventListener('click', closeModal);
         root.querySelector('#sbCancel').addEventListener('click', closeModal);
         root.querySelector('#mBackdrop').addEventListener('click', e => { if (e.target.id === 'mBackdrop') closeModal(); });
@@ -2073,71 +1596,21 @@
         root.querySelectorAll('[data-del-e]').forEach(b => b.addEventListener('click', () => { elem.splice(Number(b.dataset.delE), 1); draw(); }));
         root.querySelectorAll('[data-del-m]').forEach(b => b.addEventListener('click', () => { mid.splice(Number(b.dataset.delM), 1); draw(); }));
         root.querySelector('#sbSave').addEventListener('click', async () => {
-          const btn = root.querySelector('#sbSave');
-          btn.disabled = true; btn.textContent = '저장 중...';
+          const btn = root.querySelector('#sbSave'); btn.disabled = true; btn.textContent = '저장 중...';
           try {
             const res = await callApi('saveSubjects', { elem, mid });
             if (!res.ok) throw new Error(res.message);
-            state.data.subjects = { elem, mid };
-            state.updatedAt = res.updatedAt || state.updatedAt;
-            updateSyncBadge(); closeModal(); renderTimetableTab();
-            showToast('과목 목록을 저장했습니다.', 'ok');
-          } catch (err) {
-            showToast('저장 실패: ' + err.message, 'err');
-            btn.disabled = false; btn.textContent = '목록 저장';
-          }
+            state.data.subjects = { elem, mid }; state.updatedAt = res.updatedAt || state.updatedAt;
+            updateSyncBadge(); closeModal(); renderTimetableTab(); showToast('과목 목록을 저장했습니다.', 'ok');
+          } catch (err) { showToast('저장 실패: ' + err.message, 'err'); btn.disabled = false; btn.textContent = '목록 저장'; }
         });
       }
       draw();
     }
 
-    // 모달 5: 관리 · 백업 · 비밀번호 변경
     function openManageModal() {
       const root = document.getElementById('modalRoot');
-      root.innerHTML = `
-        <div id="mBackdrop" class="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/50 backdrop-blur-[2px]">
-          <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-lg w-full overflow-hidden animate-fade-in">
-            <div class="bg-[#1E3A5F] px-5 py-3.5 text-white flex items-center justify-between">
-              <h3 class="text-base font-extrabold">⚙️ 데이터 관리 · 백업 · 보안 설정</h3>
-              <button type="button" id="mClose" class="text-white/75 hover:text-white p-1">✕</button>
-            </div>
-            <div class="p-5 space-y-4">
-              <div class="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-2">
-                <div class="text-xs sm:text-sm font-extrabold text-[#1E3A5F]">📂 데이터 불러오기 (DB 반영)</div>
-                <div class="flex flex-wrap gap-2">
-                  <button type="button" id="mgImportJson" class="px-3.5 py-2 rounded-xl text-xs font-extrabold bg-[#1E3A5F] hover:bg-[#3B5998] text-white">초기 데이터 / 백업 JSON 복원</button>
-                  <button type="button" id="mgImportCsv" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-white border border-slate-300 text-slate-700 hover:bg-slate-100">구글 시트 CSV 일정 병합</button>
-                </div>
-              </div>
-
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <button type="button" id="mgExportJson" class="p-3.5 rounded-xl border border-slate-200 hover:border-[#3B5998] hover:bg-[#EBF0F7]/40 text-left space-y-1 transition">
-                  <div class="text-sm font-extrabold text-[#1E3A5F]">📦 JSON 전체 백업</div>
-                  <div class="text-xs text-slate-500">일정·전달사항·시간표·과목 전체</div>
-                </button>
-                <button type="button" id="mgExportCsv" class="p-3.5 rounded-xl border border-slate-200 hover:border-[#3B5998] hover:bg-[#EBF0F7]/40 text-left space-y-1 transition">
-                  <div class="text-sm font-extrabold text-[#1E3A5F]">📊 엑셀용 CSV 내보내기</div>
-                  <div class="text-xs text-slate-500">UTF-8 학사일정 CSV 다운로드</div>
-                </button>
-              </div>
-
-              <div class="rounded-xl border border-[#FBC02D] bg-[#FFFDF2] p-3.5 space-y-2">
-                <div class="text-xs sm:text-sm font-extrabold text-[#795500]">🔐 교직원 공용 비밀번호 변경</div>
-                <div class="flex gap-2">
-                  <input type="password" id="newPinIn" placeholder="새 비밀번호 (4자리 이상)" class="flex-1 px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm" />
-                  <button type="button" id="btnChangePin" class="px-4 py-2 rounded-xl text-xs font-extrabold bg-[#1E3A5F] hover:bg-[#3B5998] text-white">변경</button>
-                </div>
-                <p class="text-[11px] text-[#795500]/80">변경 시 구글 시트 <code>DB_설정</code> 탭에 즉시 반영됩니다.</p>
-              </div>
-            </div>
-            <div class="px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between">
-              <span class="text-xs text-slate-500 font-semibold">현재 저장된 일정: ${state.data.events.length}건</span>
-              <button type="button" id="mgCloseBtn" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold text-slate-600 hover:bg-slate-200">닫기</button>
-            </div>
-          </div>
-        </div>
-      `;
-
+      root.innerHTML = `<div id="mBackdrop" class="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/50 backdrop-blur-[2px]"><div class="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-lg w-full overflow-hidden animate-fade-in"><div class="bg-[#1E3A5F] px-5 py-3.5 text-white flex items-center justify-between"><h3 class="text-base font-extrabold">⚙️ 데이터 관리 · 백업 · 보안 설정</h3><button type="button" id="mClose" class="text-white/75 hover:text-white p-1">✕</button></div><div class="p-5 space-y-4"><div class="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-2"><div class="text-xs sm:text-sm font-extrabold text-[#1E3A5F]">📂 데이터 불러오기 (DB 반영)</div><div class="flex flex-wrap gap-2"><button type="button" id="mgImportJson" class="px-3.5 py-2 rounded-xl text-xs font-extrabold bg-[#1E3A5F] hover:bg-[#3B5998] text-white">초기 데이터 / 백업 JSON 복원</button><button type="button" id="mgImportCsv" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-white border border-slate-300 text-slate-700 hover:bg-slate-100">구글 시트 CSV 일정 병합</button></div></div><div class="grid grid-cols-1 sm:grid-cols-2 gap-3"><button type="button" id="mgExportJson" class="p-3.5 rounded-xl border border-slate-200 hover:border-[#3B5998] text-left space-y-1"><div class="text-sm font-extrabold text-[#1E3A5F]">📦 JSON 전체 백업</div><div class="text-xs text-slate-500">일정·전달사항·시간표·과목 전체</div></button><button type="button" id="mgExportCsv" class="p-3.5 rounded-xl border border-slate-200 hover:border-[#3B5998] text-left space-y-1"><div class="text-sm font-extrabold text-[#1E3A5F]">📊 엑셀용 CSV 내보내기</div><div class="text-xs text-slate-500">UTF-8 학사일정 CSV 다운로드</div></button></div><div class="rounded-xl border border-[#FBC02D] bg-[#FFFDF2] p-3.5 space-y-2"><div class="text-xs sm:text-sm font-extrabold text-[#795500]">🔐 교직원 공용 비밀번호 변경</div><div class="flex gap-2"><input type="password" id="newPinIn" placeholder="새 비밀번호 (4자리 이상)" class="flex-1 px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm" /><button type="button" id="btnChangePin" class="px-4 py-2 rounded-xl text-xs font-extrabold bg-[#1E3A5F] text-white">변경</button></div></div></div><div class="px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between"><span class="text-xs text-slate-500 font-semibold">현재 저장된 일정: ${state.data.events.length}건</span><button type="button" id="mgCloseBtn" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold text-slate-600 hover:bg-slate-200">닫기</button></div></div></div>`;
       root.querySelector('#mClose').addEventListener('click', closeModal);
       root.querySelector('#mgCloseBtn').addEventListener('click', closeModal);
       root.querySelector('#mBackdrop').addEventListener('click', e => { if (e.target.id === 'mBackdrop') closeModal(); });
@@ -2149,25 +1622,17 @@
         const newPin = root.querySelector('#newPinIn').value.trim();
         if (newPin.length < 4) { showToast('비밀번호는 4자리 이상 입력해 주세요.', 'err'); return; }
         if (!confirm('교직원 공용 비밀번호를 변경할까요?')) return;
-        const btn = root.querySelector('#btnChangePin');
-        btn.disabled = true; btn.textContent = '변경 중...';
+        const btn = root.querySelector('#btnChangePin'); btn.disabled = true; btn.textContent = '변경 중...';
         try {
           const res = await callApi('changePin', { newPin });
           if (!res.ok) throw new Error(res.message);
           state.pin = newPin;
           if (localStorage.getItem(STORAGE_PIN_KEY)) localStorage.setItem(STORAGE_PIN_KEY, newPin);
-          showToast('공용 비밀번호가 변경되었습니다.', 'ok');
-          closeModal();
-        } catch (err) {
-          showToast('변경 실패: ' + err.message, 'err');
-          btn.disabled = false; btn.textContent = '변경';
-        }
+          showToast('공용 비밀번호가 변경되었습니다.', 'ok'); closeModal();
+        } catch (err) { showToast('변경 실패: ' + err.message, 'err'); btn.disabled = false; btn.textContent = '변경'; }
       });
     }
 
-    /* ============================================================================
-     * JSON / CSV 불러오기 및 내보내기
-     * ========================================================================== */
     function triggerJsonImport() { const i = document.getElementById('hiddenJsonFile'); i.value = ''; i.click(); }
     function triggerCsvImport() { const i = document.getElementById('hiddenCsvFile'); i.value = ''; i.click(); }
 
@@ -2180,10 +1645,8 @@
           const ch = line[i];
           if ('([{'.includes(ch)) { depth++; buf += ch; }
           else if (')]}'.includes(ch)) { depth = Math.max(0, depth - 1); buf += ch; }
-          else if (depth === 0 && line.slice(i, i + 3) === ' / ') {
-            if (buf.trim()) out.push(buf.trim());
-            buf = ''; i += 2;
-          } else buf += ch;
+          else if (depth === 0 && line.slice(i, i + 3) === ' / ') { if (buf.trim()) out.push(buf.trim()); buf = ''; i += 2; }
+          else buf += ch;
         }
         if (buf.trim()) out.push(buf.trim());
       });
@@ -2194,42 +1657,27 @@
       const rows = []; let row = [], val = '', inQ = false;
       for (let i = 0; i < text.length; i++) {
         const c = text[i], nxt = text[i + 1];
-        if (inQ) {
-          if (c === '"' && nxt === '"') { val += '"'; i++; }
-          else if (c === '"') inQ = false;
-          else val += c;
-        } else {
-          if (c === '"') inQ = true;
-          else if (c === ',') { row.push(val); val = ''; }
-          else if (c === '\r' && nxt === '\n') { row.push(val); rows.push(row); row = []; val = ''; i++; }
-          else if (c === '\n' || c === '\r') { row.push(val); rows.push(row); row = []; val = ''; }
-          else val += c;
-        }
+        if (inQ) { if (c === '"' && nxt === '"') { val += '"'; i++; } else if (c === '"') inQ = false; else val += c; }
+        else { if (c === '"') inQ = true; else if (c === ',') { row.push(val); val = ''; } else if (c === '\r' && nxt === '\n') { row.push(val); rows.push(row); row = []; val = ''; i++; } else if (c === '\n' || c === '\r') { row.push(val); rows.push(row); row = []; val = ''; } else val += c; }
       }
       if (val || row.length) { row.push(val); rows.push(row); }
       return rows;
     }
 
     function parseSchoolCsv(csvText) {
-      const rows = parseCsvRows(csvText.replace(/^\uFEFF/, ''));
-      const events = [];
-      const jointKws = ['입학식', '시업식', '졸업식', '종업식', '방학식', '개학식', '학교설명회', '합동소방훈련'];
+      const rows = parseCsvRows(csvText.replace(/^\uFEFF/, '')), events = [], jointKws = ['입학식', '시업식', '졸업식', '종업식', '방학식', '개학식', '학교설명회', '합동소방훈련'];
       rows.forEach(r => {
         if (!r || r.length < 5) return;
         const dMatch = String(r[0] || '').trim().match(/^(\d{4})[-./](\d{1,2})[-./](\d{1,2})/);
         if (!dMatch) return;
-        const date = `${dMatch[1]}-${dMatch[2].padStart(2, '0')}-${dMatch[3].padStart(2, '0')}`;
-        const is7Col = r.length >= 7;
+        const date = `${dMatch[1]}-${dMatch[2].padStart(2, '0')}-${dMatch[3].padStart(2, '0')}`, is7Col = r.length >= 7;
         const pushSide = (side, act, rm, mgr) => {
-          const parts = splitOutsideParens(act);
-          const mgrs = mgr ? mgr.split(',').map(s => s.trim()).filter(Boolean) : [];
-          const explicitRms = rm ? rm.split(',').map(s => s.trim()).filter(Boolean) : [];
+          const parts = splitOutsideParens(act), mgrs = mgr ? mgr.split(',').map(s => s.trim()).filter(Boolean) : [], explicitRms = rm ? rm.split(',').map(s => s.trim()).filter(Boolean) : [];
           parts.forEach((title, idx) => {
             const rooms = idx === 0 ? [...explicitRms] : [];
             ROOMS.forEach(room => { if (title.includes(room) && !rooms.includes(room)) rooms.push(room); });
             if (title.includes('강당') && !rooms.includes('체육관')) rooms.push('체육관');
-            const m = mgrs.length === parts.length ? mgrs[idx] : (idx === 0 ? (mgrs[0] || '') : '');
-            events.push({ date, side, title, rooms, mgr: m, joint: jointKws.some(k => title.includes(k)), allowDup: false });
+            events.push({ date, side, title, rooms, mgr: mgrs.length === parts.length ? mgrs[idx] : (idx === 0 ? (mgrs[0] || '') : ''), joint: jointKws.some(k => title.includes(k)), allowDup: false });
           });
         };
         pushSide('초등', String(r[1]||'').trim(), is7Col ? String(r[2]||'').trim() : '', is7Col ? String(r[3]||'').trim() : String(r[2]||'').trim());
@@ -2239,40 +1687,25 @@
     }
 
     function downloadFile(filename, content, mime) {
-      const blob = new Blob([content], { type: mime });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url; a.download = filename; a.click();
+      const url = URL.createObjectURL(new Blob([content], { type: mime }));
+      const a = document.createElement('a'); a.href = url; a.download = filename; a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
-
     function exportJsonBackup() {
-      const payload = { version: '2027-v1', school: APP_CONFIG.SCHOOL_NAME, exportedAt: new Date().toISOString(), ...state.data };
-      downloadFile(`가덕초중학교_학사일정_백업_${todayIso()}.json`, JSON.stringify(payload, null, 2), 'application/json;charset=utf-8');
+      downloadFile(`가덕초중학교_학사일정_백업_${todayIso()}.json`, JSON.stringify({ version: '2027-v1', school: APP_CONFIG.SCHOOL_NAME, exportedAt: new Date().toISOString(), ...state.data }, null, 2), 'application/json;charset=utf-8');
       showToast('JSON 전체 백업을 다운로드했습니다.', 'ok');
     }
-
     function exportCsvSchedule() {
       const lines = [['날짜', '구분', '주요 활동 내용', '특별실', '담당자', '공동행사']];
-      [...state.data.events].sort((a, b) => a.date.localeCompare(b.date) || a.side.localeCompare(b.side)).forEach(ev => {
-        lines.push([ev.date, ev.side, ev.title, (ev.rooms || []).join(', '), ev.mgr || '', ev.joint ? '공동' : '']);
-      });
-      const csv = '\uFEFF' + lines.map(r => r.map(v => '"' + String(v).replace(/"/g, '""') + '"').join(',')).join('\r\n');
-      downloadFile(`가덕초중학교_학사일정_${todayIso()}.csv`, csv, 'text/csv;charset=utf-8');
+      [...state.data.events].sort((a, b) => a.date.localeCompare(b.date) || a.side.localeCompare(b.side)).forEach(ev => lines.push([ev.date, ev.side, ev.title, (ev.rooms || []).join(', '), ev.mgr || '', ev.joint ? '공동' : '']));
+      downloadFile(`가덕초중학교_학사일정_${todayIso()}.csv`, '\uFEFF' + lines.map(r => r.map(v => '"' + String(v).replace(/"/g, '""') + '"').join(',')).join('\r\n'), 'text/csv;charset=utf-8');
       showToast('엑셀용 CSV 파일을 다운로드했습니다.', 'ok');
     }
 
-    /* ============================================================================
-     * 초기화
-     * ========================================================================== */
     document.addEventListener('DOMContentLoaded', () => {
       detectMode();
-
       const badge = document.getElementById('lockModeBadge');
-      if (state.mode === 'gas_native') {
-        badge.className = 'inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1 rounded-full mb-5 bg-emerald-50 text-emerald-700 border border-emerald-200';
-        badge.textContent = '🟢 Google Apps Script 실시간 DB 연결됨';
-      } else if (state.mode === 'gas_fetch') {
+      if (state.mode === 'gas_native' || state.mode === 'gas_fetch') {
         badge.className = 'inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1 rounded-full mb-5 bg-emerald-50 text-emerald-700 border border-emerald-200';
         badge.textContent = '🟢 숨겨진 구글 시트 DB 실시간 연결됨';
       } else {
@@ -2280,28 +1713,14 @@
         badge.textContent = '🟡 로컬 미리보기 모드 (기본 비밀번호: ' + APP_CONFIG.LOCAL_TEST_PIN + ')';
       }
 
-      document.getElementById('togglePinVis').addEventListener('click', () => {
-        const inp = document.getElementById('pinInput');
-        inp.type = inp.type === 'password' ? 'text' : 'password';
-      });
-
-      document.getElementById('lockForm').addEventListener('submit', e => {
-        e.preventDefault();
-        tryLogin(document.getElementById('pinInput').value.trim(), document.getElementById('rememberPin').checked);
-      });
+      document.getElementById('togglePinVis').addEventListener('click', () => { const i = document.getElementById('pinInput'); i.type = i.type === 'password' ? 'text' : 'password'; });
+      document.getElementById('lockForm').addEventListener('submit', e => { e.preventDefault(); tryLogin(document.getElementById('pinInput').value.trim(), document.getElementById('rememberPin').checked); });
 
       const savedPin = localStorage.getItem(STORAGE_PIN_KEY);
-      if (savedPin) {
-        document.getElementById('pinInput').value = savedPin;
-        tryLogin(savedPin, true);
-      } else {
-        document.getElementById('pinInput').focus();
-      }
+      if (savedPin) { document.getElementById('pinInput').value = savedPin; tryLogin(savedPin, true); }
+      else document.getElementById('pinInput').focus();
 
-      document.querySelectorAll('[data-tab]').forEach(btn => {
-        btn.addEventListener('click', () => switchTab(btn.dataset.tab));
-      });
-
+      document.querySelectorAll('[data-tab]').forEach(btn => btn.addEventListener('click', () => switchTab(btn.dataset.tab)));
       document.getElementById('btnQuickAdd').addEventListener('click', () => openEventModal({ date: state.baseDate, side: '초등' }));
       document.getElementById('btnRefresh').addEventListener('click', () => fetchAllData(false));
       document.getElementById('btnManage').addEventListener('click', openManageModal);
@@ -2309,31 +1728,20 @@
       document.getElementById('btnInitUpload').addEventListener('click', triggerJsonImport);
 
       document.getElementById('hiddenJsonFile').addEventListener('change', async e => {
-        const file = e.target.files[0];
-        if (!file) return;
+        const file = e.target.files[0]; if (!file) return;
         try {
           const parsed = JSON.parse(await file.text());
           if (!Array.isArray(parsed.events)) throw new Error('올바른 학사일정 JSON 파일이 아닙니다.');
           if (!confirm(`선택한 JSON 파일(${parsed.events.length}건의 일정 포함)을 DB에 반영할까요?`)) return;
           showToast('DB에 데이터를 올리는 중입니다...');
-          const res = await callApi('importAll', {
-            mode: 'replace',
-            events: parsed.events,
-            notices: parsed.notices || {},
-            timetable: parsed.timetable || [],
-            subjects: parsed.subjects || { elem: [], mid: [] }
-          });
+          const res = await callApi('importAll', { mode: 'replace', events: parsed.events, notices: parsed.notices || {}, timetable: parsed.timetable || [], subjects: parsed.subjects || { elem: [], mid: [] } });
           if (!res.ok) throw new Error(res.message);
-          await fetchAllData(true);
-          showToast(`✅ 초기 데이터 ${parsed.events.length}건을 DB에 반영했습니다!`, 'ok');
-        } catch (err) {
-          showToast('JSON 불러오기 오류: ' + err.message, 'err');
-        }
+          await fetchAllData(true); showToast(`✅ 초기 데이터 ${parsed.events.length}건을 DB에 반영했습니다!`, 'ok');
+        } catch (err) { showToast('JSON 불러오기 오류: ' + err.message, 'err'); }
       });
 
       document.getElementById('hiddenCsvFile').addEventListener('change', async e => {
-        const file = e.target.files[0];
-        if (!file) return;
+        const file = e.target.files[0]; if (!file) return;
         try {
           const events = parseSchoolCsv(await file.text());
           if (events.length === 0) throw new Error('인식된 일정 행이 없습니다.');
@@ -2341,18 +1749,13 @@
           showToast('CSV 일정을 DB에 병합 중입니다...');
           const res = await callApi('importAll', { mode: 'merge', events });
           if (!res.ok) throw new Error(res.message);
-          await fetchAllData(true);
-          showToast(`✅ ${res.importedEvents || 0}건의 새 일정을 추가했습니다.`, 'ok');
-        } catch (err) {
-          showToast('CSV 불러오기 오류: ' + err.message, 'err');
-        }
+          await fetchAllData(true); showToast(`✅ ${res.importedEvents || 0}건의 새 일정을 추가했습니다.`, 'ok');
+        } catch (err) { showToast('CSV 불러오기 오류: ' + err.message, 'err'); }
       });
 
       document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
       document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible' && state.pin && state.mode !== 'local' && Date.now() - state.lastFetchMs > 60000) {
-          fetchAllData(true);
-        }
+        if (document.visibilityState === 'visible' && state.pin && state.mode !== 'local' && Date.now() - state.lastFetchMs > 60000) fetchAllData(true);
       });
     });
   </script>
