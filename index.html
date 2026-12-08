@@ -264,6 +264,7 @@
     const HOLIDAY_KW = ['삼일절', '어린이날', '부처님', '현충일', '제헌절', '광복절', '추석', '개천절', '한글날', '성탄절', '설날', '새해', '공휴일', '재량휴업', '개교기념일', '노동절', '선거'];
 
     const STORAGE_PIN_KEY = 'gadeok_auth_pin_v1';
+    const STORAGE_CACHE_KEY = 'gadeok_data_cache_v1';
     const STORAGE_LOCAL_DB = 'gadeok_local_db_v1';
     const STORAGE_NEIS_CODE = 'gadeok_neis_school_code_v1';
 
@@ -302,6 +303,7 @@
       finderRowOffset: 0,
       ttDayFilter: 'all',
       ttRoomHighlight: '',
+      isSyncing: false,
       updatedAt: '',
       lastFetchMs: 0,
       data: {
@@ -750,13 +752,49 @@
     /* ============================================================================
      * 인증 및 초기 로딩
      * ========================================================================== */
+    function saveDataCache() {
+      if (!localStorage.getItem(STORAGE_PIN_KEY)) return;
+      try {
+        localStorage.setItem(STORAGE_CACHE_KEY, JSON.stringify({
+          updatedAt: state.updatedAt || '',
+          data: state.data
+        }));
+      } catch (e) {}
+    }
+
+    function loadDataCache() {
+      try {
+        const raw = localStorage.getItem(STORAGE_CACHE_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (!parsed || !parsed.data || !Array.isArray(parsed.data.events)) return null;
+        return {
+          updatedAt: parsed.updatedAt || '',
+          data: {
+            ...parsed.data,
+            events: parsed.data.events.map(unpackEvent)
+          }
+        };
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function clearDataCache() {
+      try { localStorage.removeItem(STORAGE_CACHE_KEY); } catch (e) {}
+    }
+
     function updateSyncBadge() {
       const dot = document.getElementById('syncDot');
       const txt = document.getElementById('syncText');
+      if (!dot || !txt) return;
       const timeStr = state.updatedAt ? state.updatedAt.slice(11, 16) : '';
       if (state.mode === 'local') {
         dot.className = 'w-1.5 h-1.5 rounded-full bg-amber-400';
         txt.textContent = '로컬 미리보기 모드';
+      } else if (state.isSyncing) {
+        dot.className = 'w-1.5 h-1.5 rounded-full bg-sky-300 animate-pulse';
+        txt.textContent = '동기화 중...';
       } else {
         dot.className = 'w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_#34D399]';
         txt.textContent = '실시간 DB 연동' + (timeStr ? ' · ' + timeStr : '');
@@ -764,10 +802,16 @@
     }
 
     async function fetchAllData(silent) {
+      state.isSyncing = true;
+      updateSyncBadge();
       try {
         const res = await callApi('getAll');
         if (!res.ok) {
-          if (res.code === 'AUTH_FAILED') { logoutApp('공용 비밀번호가 변경되었거나 만료되었습니다. 다시 입력해 주세요.'); return false; }
+          if (res.code === 'AUTH_FAILED') {
+            state.isSyncing = false;
+            logoutApp('공용 비밀번호가 변경되었거나 만료되었습니다. 다시 입력해 주세요.');
+            return false;
+          }
           throw new Error(res.message || '데이터 로드 실패');
         }
         state.data = {
@@ -776,12 +820,16 @@
         };
         state.updatedAt = res.data.updatedAt || '';
         state.lastFetchMs = Date.now();
+        saveDataCache();
+        state.isSyncing = false;
         updateSyncBadge();
         renderAll();
         if (!silent) showToast('최신 학사일정을 불러왔습니다.', 'ok');
         return true;
       } catch (err) {
-        showToast('불러오기 오류: ' + err.message, 'err');
+        state.isSyncing = false;
+        updateSyncBadge();
+        if (!silent) showToast('불러오기 오류: ' + err.message, 'err');
         return false;
       }
     }
@@ -790,9 +838,10 @@
       const btn = document.getElementById('lockSubmitBtn');
       const errBox = document.getElementById('lockError');
       errBox.classList.add('hidden');
-      btn.disabled = true; btn.textContent = '확인 중...';
+      btn.disabled = true; btn.textContent = '불러오는 중...';
       try {
-        const res = await callApi('verify', {}, pin);
+        // verify 중복 호출 제거: getAll 1회 호출로 서버측 PIN 검증 + 데이터 로드 동시 처리
+        const res = await callApi('getAll', {}, pin);
         if (!res.ok) {
           errBox.textContent = res.message || '비밀번호가 일치하지 않습니다.';
           errBox.classList.remove('hidden');
@@ -801,14 +850,20 @@
         }
         state.pin = pin;
         if (remember) localStorage.setItem(STORAGE_PIN_KEY, pin);
-        else localStorage.removeItem(STORAGE_PIN_KEY);
+        else { localStorage.removeItem(STORAGE_PIN_KEY); clearDataCache(); }
 
-        const loaded = await fetchAllData(true);
-        if (loaded) {
-          document.getElementById('lockScreen').classList.add('hidden');
-          document.getElementById('appShell').classList.remove('hidden');
-          switchTab(state.activeTab);
-        }
+        state.data = {
+          ...res.data,
+          events: (res.data.events || []).map(unpackEvent)
+        };
+        state.updatedAt = res.data.updatedAt || '';
+        state.lastFetchMs = Date.now();
+        if (remember) saveDataCache();
+
+        document.getElementById('lockScreen').classList.add('hidden');
+        document.getElementById('appShell').classList.remove('hidden');
+        updateSyncBadge();
+        switchTab(state.activeTab);
       } catch (err) {
         errBox.textContent = '서버 연결 실패: ' + err.message;
         errBox.classList.remove('hidden');
@@ -819,7 +874,9 @@
 
     function logoutApp(msg) {
       state.pin = '';
+      state.isSyncing = false;
       localStorage.removeItem(STORAGE_PIN_KEY);
+      clearDataCache();
       state.data = { events: [], notices: {}, timetable: [], subjects: { elem: [], mid: [] } };
       document.getElementById('appShell').classList.add('hidden');
       document.getElementById('lockScreen').classList.remove('hidden');
@@ -1803,7 +1860,7 @@
             if (!res.ok) throw new Error(res.message);
             state.data.events = state.data.events.filter(x => x.id !== form.id);
             state.updatedAt = res.updatedAt || state.updatedAt;
-            updateSyncBadge(); closeModal(); renderAll(); showToast('일정을 삭제했습니다.', 'ok');
+            saveDataCache(); updateSyncBadge(); closeModal(); renderAll(); showToast('일정을 삭제했습니다.', 'ok');
           } catch (err) { showToast('삭제 실패: ' + err.message, 'err'); btn.disabled = false; btn.textContent = '🗑️ 삭제'; }
         });
 
@@ -1825,7 +1882,7 @@
               const idx = state.data.events.findIndex(x => x.id === form.id);
               if (idx !== -1) state.data.events[idx] = unpackEvent(res.event);
               state.updatedAt = res.updatedAt || state.updatedAt;
-              updateSyncBadge(); closeModal(); renderAll();
+              saveDataCache(); updateSyncBadge(); closeModal(); renderAll();
               showToast('수정 저장되었습니다.' + (state.mode !== 'local' ? ' (구글 시트 반영)' : ''), 'ok');
             } else {
               const items = [];
@@ -1839,7 +1896,7 @@
               if (!res.ok) throw new Error(res.message);
               (res.events || []).forEach(ev => state.data.events.push(unpackEvent(ev)));
               state.updatedAt = res.updatedAt || state.updatedAt;
-              updateSyncBadge(); closeModal(); renderAll();
+              saveDataCache(); updateSyncBadge(); closeModal(); renderAll();
               const msg = targetDates.length > 1
                 ? `${targetDates.length}일치 일정(총 ${items.length}건)을 저장했습니다.`
                 : '저장되었습니다.';
@@ -1867,7 +1924,7 @@
           if (!res.ok) throw new Error(res.message);
           state.data.notices[ym] = { e: eText, m: mText };
           state.updatedAt = res.updatedAt || state.updatedAt;
-          updateSyncBadge(); closeModal(); renderAll(); showToast('전달 사항을 저장했습니다.', 'ok');
+          saveDataCache(); updateSyncBadge(); closeModal(); renderAll(); showToast('전달 사항을 저장했습니다.', 'ok');
         } catch (err) { showToast('저장 실패: ' + err.message, 'err'); btn.disabled = false; btn.textContent = '저장'; }
       });
     }
@@ -1885,7 +1942,7 @@
           const res = await callApi('updateTimetableCell', { rowIdx, roomIdx, value: val });
           if (!res.ok) throw new Error(res.message);
           row.cells[roomIdx] = val; state.updatedAt = res.updatedAt || state.updatedAt;
-          updateSyncBadge(); closeModal(); renderTimetableTab();
+          saveDataCache(); updateSyncBadge(); closeModal(); renderTimetableTab();
           showToast(val ? `${roomName}에 '${val}' 배정 완료` : `${roomName} 공실 처리 완료`, 'ok');
         } catch (err) { showToast('저장 실패: ' + err.message, 'err'); btn.disabled = false; btn.textContent = '적용 저장'; }
       }
@@ -1928,7 +1985,7 @@
             const res = await callApi('saveSubjects', { elem, mid });
             if (!res.ok) throw new Error(res.message);
             state.data.subjects = { elem, mid }; state.updatedAt = res.updatedAt || state.updatedAt;
-            updateSyncBadge(); closeModal(); renderTimetableTab(); showToast('과목 목록을 저장했습니다.', 'ok');
+            saveDataCache(); updateSyncBadge(); closeModal(); renderTimetableTab(); showToast('과목 목록을 저장했습니다.', 'ok');
           } catch (err) { showToast('저장 실패: ' + err.message, 'err'); btn.disabled = false; btn.textContent = '목록 저장'; }
         });
       }
@@ -2048,8 +2105,24 @@
       document.getElementById('lockForm').addEventListener('submit', e => { e.preventDefault(); tryLogin(document.getElementById('pinInput').value.trim(), document.getElementById('rememberPin').checked); });
 
       const savedPin = localStorage.getItem(STORAGE_PIN_KEY);
-      if (savedPin) { document.getElementById('pinInput').value = savedPin; tryLogin(savedPin, true); }
-      else document.getElementById('pinInput').focus();
+      if (savedPin) {
+        const cached = loadDataCache();
+        if (cached) {
+          // 0.1초 즉시 입장: 로컬 캐시로 화면을 바로 띄우고 백그라운드에서 최신 DB 동기화
+          state.pin = savedPin;
+          state.data = cached.data;
+          state.updatedAt = cached.updatedAt || '';
+          document.getElementById('lockScreen').classList.add('hidden');
+          document.getElementById('appShell').classList.remove('hidden');
+          switchTab(state.activeTab);
+          fetchAllData(true);
+        } else {
+          document.getElementById('pinInput').value = savedPin;
+          tryLogin(savedPin, true);
+        }
+      } else {
+        document.getElementById('pinInput').focus();
+      }
 
       document.querySelectorAll('[data-tab]').forEach(btn => btn.addEventListener('click', () => switchTab(btn.dataset.tab)));
       document.getElementById('btnQuickAdd').addEventListener('click', () => openEventModal({ date: state.baseDate, side: '초등' }));
