@@ -960,7 +960,7 @@
         return `
           <div data-edit-id="${esc(item.id)}"
             class="item-row-grid px-2.5 py-1.5 cursor-pointer rounded-md transition ${borderCls} ${hasConflictRoom ? 'bg-[#FEE2E2]/45 hover:bg-[#FEE2E2]/70' : hoverTint}">
-            <div class="text-[13px] font-medium text-slate-800 leading-snug break-keep min-w-0">${jointBadge}<span>${esc(item.title)}</span></div>
+            <div class="text-[13px] font-medium text-slate-800 leading-snug break-keep min-w-0">${jointBadge}<span>${formatNoticeHtml(item.title)}</span></div>
             <div class="flex flex-wrap justify-center gap-1">${renderRoomChipsHtml(item, side)}</div>
             <div class="text-center text-[11px] font-semibold text-slate-500 truncate" title="${esc(item.mgr || '')}">${esc(item.mgr || '')}</div>
           </div>`;
@@ -1032,7 +1032,7 @@
               <div class="flex items-start justify-between gap-2">
                 <div class="text-[13px] font-semibold text-slate-800 leading-snug">
                   ${item.joint ? '<span class="inline-flex items-center px-1.5 py-0.5 mr-1 rounded text-[10px] font-extrabold bg-[#CCFBF1] text-[#0F766E] border border-[#5EEAD4]">🤝 공동</span>' : ''}
-                  ${esc(item.title)}
+                  ${formatNoticeHtml(item.title)}
                 </div>
                 ${item.mgr ? `<span class="shrink-0 text-[11px] font-semibold text-slate-500">${esc(item.mgr)}</span>` : ''}
               </div>
@@ -1762,7 +1762,18 @@
                 </div>
                 ` : ''}
 
-                <div class="space-y-1"><label class="text-xs font-extrabold text-slate-600">활동 내용</label><input type="text" id="evTitle" value="${esc(form.title)}" placeholder="예: 기말고사(2학년), 작가와의 만남(1-3교시/강당)" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-medium" /></div>
+                <div class="space-y-1.5">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <label class="text-xs font-extrabold text-slate-600">활동 내용</label>
+                    <div class="flex items-center gap-1">
+                      <button type="button" data-ev-fmt="hl" class="px-2 py-0.5 rounded-lg text-[11px] font-extrabold bg-[#FEF08A] text-slate-900 border border-amber-300 hover:brightness-95 transition">🖍️ 형광펜</button>
+                      <button type="button" data-ev-fmt="bold" class="px-2 py-0.5 rounded-lg text-[11px] font-extrabold bg-slate-100 text-slate-800 border border-slate-300 hover:bg-slate-200 transition">B 굵게</button>
+                      <button type="button" data-ev-fmt="red" class="px-2 py-0.5 rounded-lg text-[11px] font-extrabold bg-red-50 text-[#DC2626] border border-red-200 hover:bg-red-100 transition">❗ 빨간강조</button>
+                    </div>
+                  </div>
+                  <input type="text" id="evTitle" value="${esc(form.title)}" placeholder="예: 기말고사(2학년), 작가와의 만남(1-3교시/강당)" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-medium" />
+                  <div id="evTitlePreview" class="${/(==|\*\*|!!)/.test(form.title) ? '' : 'hidden'} px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-700">미리보기: <span id="evTitlePreviewInner">${formatNoticeHtml(form.title)}</span></div>
+                </div>
                 <div class="space-y-1"><label class="text-xs font-extrabold text-slate-600">담당자</label><input type="text" id="evMgr" value="${esc(form.mgr)}" placeholder="예: 홍길동 (선택 입력)" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm" /></div>
                 <label class="flex items-start gap-2.5 p-3 rounded-xl border border-[#5EEAD4] bg-[#F0FDFA] cursor-pointer select-none"><input type="checkbox" id="chkJoint" ${form.joint ? 'checked' : ''} class="mt-0.5 w-4 h-4 rounded text-[#0F766E]" /><div><div class="text-xs sm:text-sm font-extrabold text-[#0F766E]">🤝 초·중 공동 행사 (중복 경고 제외)</div><div class="text-[11px] text-teal-700/80">입학식, 졸업식, 방학식 등 초·중이 함께 사용하는 행사</div></div></label>
                 ${!isEdit && form.joint ? `<label class="flex items-center gap-2 px-3 py-2 rounded-xl bg-teal-50/60 border border-teal-200 text-xs font-bold text-[#0F766E] cursor-pointer"><input type="checkbox" id="chkAddBoth" ${form.addBoth ? 'checked' : ''} class="w-4 h-4 rounded text-[#0F766E]" />${otherSide} 칸에도 동일 일정 함께 등록</label>` : ''}
@@ -1839,7 +1850,26 @@
           form.skipWeekends = e.target.checked;
           draw();
         });
-        root.querySelector('#evTitle').addEventListener('input', e => { form.title = e.target.value; });
+        const evTitleInp = root.querySelector('#evTitle');
+        const evTitlePv = root.querySelector('#evTitlePreview');
+        const evTitlePvInner = root.querySelector('#evTitlePreviewInner');
+        const syncTitlePreview = () => {
+          const v = evTitleInp.value;
+          form.title = v;
+          if (/(==|\*\*|!!)/.test(v)) {
+            evTitlePv.classList.remove('hidden');
+            evTitlePvInner.innerHTML = formatNoticeHtml(v);
+          } else {
+            evTitlePv.classList.add('hidden');
+          }
+        };
+        evTitleInp.addEventListener('input', syncTitlePreview);
+        root.querySelectorAll('[data-ev-fmt]').forEach(btn => btn.addEventListener('click', () => {
+          if (btn.dataset.evFmt === 'hl') wrapTextareaSelection(evTitleInp, '==', '==', '강조');
+          else if (btn.dataset.evFmt === 'bold') wrapTextareaSelection(evTitleInp, '**', '**', '중요');
+          else if (btn.dataset.evFmt === 'red') wrapTextareaSelection(evTitleInp, '!!', '!!', '필독');
+          syncTitlePreview();
+        }));
         root.querySelector('#evMgr').addEventListener('input', e => { form.mgr = e.target.value; });
         root.querySelectorAll('[data-side]').forEach(b => b.addEventListener('click', () => {
           if (form.side !== b.dataset.side) {
