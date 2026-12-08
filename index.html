@@ -161,10 +161,6 @@
             <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"/></svg>
             특별실시간표
           </button>
-          <button type="button" data-tab="days" class="desktop-tab-btn px-4 py-2 rounded-xl text-sm font-bold transition flex items-center gap-2 whitespace-nowrap">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>
-            수업일수
-          </button>
         </nav>
       </div>
     </header>
@@ -183,11 +179,10 @@
       <section id="tab-main" class="tab-panel animate-fade-in space-y-4"></section>
       <section id="tab-monthly" class="tab-panel hidden animate-fade-in space-y-4"></section>
       <section id="tab-timetable" class="tab-panel hidden animate-fade-in space-y-5"></section>
-      <section id="tab-days" class="tab-panel hidden animate-fade-in space-y-5"></section>
     </main>
 
     <nav class="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t border-slate-200 shadow-[0_-4px_16px_rgba(15,23,42,0.08)] px-2 py-1.5" aria-label="모바일 하단 메뉴">
-      <div class="grid grid-cols-4 gap-1">
+      <div class="grid grid-cols-3 gap-1">
         <button type="button" data-tab="main" class="mobile-tab-btn flex flex-col items-center justify-center py-1.5 rounded-xl text-[11px] font-bold transition">
           <svg class="w-5 h-5 mb-0.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/></svg>
           2주 일정
@@ -199,10 +194,6 @@
         <button type="button" data-tab="timetable" class="mobile-tab-btn flex flex-col items-center justify-center py-1.5 rounded-xl text-[11px] font-bold transition">
           <svg class="w-5 h-5 mb-0.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5"/></svg>
           특별실
-        </button>
-        <button type="button" data-tab="days" class="mobile-tab-btn flex flex-col items-center justify-center py-1.5 rounded-xl text-[11px] font-bold transition">
-          <svg class="w-5 h-5 mb-0.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10"/></svg>
-          수업일수
         </button>
       </div>
     </nav>
@@ -475,6 +466,26 @@
       return String(str == null ? '' : str)
         .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+
+    function formatNoticeHtml(text) {
+      if (!text) return '';
+      return esc(text)
+        .replace(/==(.+?)==/g, '<mark class="bg-[#FEF08A] text-slate-900 font-extrabold px-1 py-0.5 rounded">$1</mark>')
+        .replace(/!!(.+?)!!/g, '<span class="text-[#DC2626] font-extrabold">$1</span>')
+        .replace(/\*\*(.+?)\*\*/g, '<strong class="font-extrabold text-slate-900">$1</strong>');
+    }
+
+    function wrapTextareaSelection(textarea, prefix, suffix, placeholder) {
+      const start = textarea.selectionStart;
+      const end = textarea.selectionEnd;
+      const val = textarea.value;
+      const selected = val.slice(start, end) || placeholder;
+      textarea.value = val.slice(0, start) + prefix + selected + suffix + val.slice(end);
+      textarea.focus();
+      const newStart = start + prefix.length;
+      const newEnd = newStart + selected.length;
+      textarea.setSelectionRange(newStart, newEnd);
     }
 
     function showToast(msg, type) {
@@ -917,7 +928,6 @@
       if (state.activeTab === 'main') renderMainTab();
       else if (state.activeTab === 'monthly') renderMonthlyTab();
       else if (state.activeTab === 'timetable') renderTimetableTab();
-      else if (state.activeTab === 'days') renderDaysTab();
     }
 
     function renderRoomChipsHtml(ev, side) {
@@ -1194,11 +1204,11 @@
               <div class="p-3.5 space-y-3">
                 <div class="rounded-xl border border-[#FBC02D]/50 bg-[#FFFDF2] p-3 space-y-1">
                   <span class="inline-block px-2 py-0.5 rounded-md text-[11px] font-extrabold bg-[#FFF9C4] text-[#795500] border border-[#FBC02D]">[초등]</span>
-                  <p class="text-xs sm:text-[13px] ${nt.e ? 'text-slate-700' : 'text-slate-400'} leading-relaxed whitespace-pre-line">${esc(nt.e || '등록된 초등 전달 사항이 없습니다.')}</p>
+                  <p class="text-xs sm:text-[13px] ${nt.e ? 'text-slate-700' : 'text-slate-400'} leading-relaxed whitespace-pre-line">${nt.e ? formatNoticeHtml(nt.e) : '등록된 초등 전달 사항이 없습니다.'}</p>
                 </div>
                 <div class="rounded-xl border border-[#64B5F6]/50 bg-[#F4FAFF] p-3 space-y-1">
                   <span class="inline-block px-2 py-0.5 rounded-md text-[11px] font-extrabold bg-[#E3F2FD] text-[#0D47A1] border border-[#64B5F6]">[중등]</span>
-                  <p class="text-xs sm:text-[13px] ${nt.m ? 'text-slate-700' : 'text-slate-400'} leading-relaxed whitespace-pre-line">${esc(nt.m || '등록된 중등 전달 사항이 없습니다.')}</p>
+                  <p class="text-xs sm:text-[13px] ${nt.m ? 'text-slate-700' : 'text-slate-400'} leading-relaxed whitespace-pre-line">${nt.m ? formatNoticeHtml(nt.m) : '등록된 중등 전달 사항이 없습니다.'}</p>
                 </div>
               </div>
             </div>
@@ -1365,11 +1375,11 @@
             <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
               <div class="rounded-xl border border-[#FBC02D]/50 p-3 bg-[#FFFDF2]">
                 <span class="inline-block px-2 py-0.5 rounded-md text-[11px] font-extrabold bg-[#FFF9C4] text-[#795500] border border-[#FBC02D] mb-1">[초등] 전달 사항</span>
-                <p class="text-xs sm:text-[13px] ${nt.e ? 'text-slate-700' : 'text-slate-400'} leading-relaxed whitespace-pre-line">${esc(nt.e || '등록된 초등 전달 사항이 없습니다.')}</p>
+                <p class="text-xs sm:text-[13px] ${nt.e ? 'text-slate-700' : 'text-slate-400'} leading-relaxed whitespace-pre-line">${nt.e ? formatNoticeHtml(nt.e) : '등록된 초등 전달 사항이 없습니다.'}</p>
               </div>
               <div class="rounded-xl border border-[#64B5F6]/50 p-3 bg-[#F4FAFF]">
                 <span class="inline-block px-2 py-0.5 rounded-md text-[11px] font-extrabold bg-[#E3F2FD] text-[#0D47A1] border border-[#64B5F6] mb-1">[중등] 전달 사항</span>
-                <p class="text-xs sm:text-[13px] ${nt.m ? 'text-slate-700' : 'text-slate-400'} leading-relaxed whitespace-pre-line">${esc(nt.m || '등록된 중등 전달 사항이 없습니다.')}</p>
+                <p class="text-xs sm:text-[13px] ${nt.m ? 'text-slate-700' : 'text-slate-400'} leading-relaxed whitespace-pre-line">${nt.m ? formatNoticeHtml(nt.m) : '등록된 중등 전달 사항이 없습니다.'}</p>
               </div>
             </div>
           </div>
@@ -1912,14 +1922,85 @@
       const cur = state.data.notices[ym] || { e: '', m: '' };
       const label = `${Number(ym.slice(0, 4))}년 ${Number(ym.slice(5, 7))}월`;
       const root = document.getElementById('modalRoot');
-      root.innerHTML = `<div id="mBackdrop" class="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/50 backdrop-blur-[2px]"><div class="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-lg w-full overflow-hidden animate-fade-in"><div class="bg-[#1E3A5F] px-5 py-3.5 text-white flex items-center justify-between"><h3 class="text-base font-extrabold">📌 ${label} 전달 사항 수정</h3><button type="button" id="mClose" class="text-white/75 hover:text-white p-1">✕</button></div><div class="p-5 space-y-4"><div class="space-y-1"><label class="text-xs font-extrabold text-[#795500]">[초등] 전달 사항</label><textarea id="ntElem" rows="4" class="w-full p-3 rounded-xl border border-slate-300 text-sm">${esc(cur.e)}</textarea></div><div class="space-y-1"><label class="text-xs font-extrabold text-[#0D47A1]">[중등] 전달 사항</label><textarea id="ntMid" rows="4" class="w-full p-3 rounded-xl border border-slate-300 text-sm">${esc(cur.m)}</textarea></div></div><div class="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex justify-end gap-2"><button type="button" id="ntCancel" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold text-slate-600 hover:bg-slate-200">취소</button><button type="button" id="ntSave" class="px-5 py-2 rounded-xl text-xs sm:text-sm font-extrabold bg-[#1E3A5F] hover:bg-[#3B5998] text-white">저장</button></div></div></div>`;
+      root.innerHTML = `
+        <div id="mBackdrop" class="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/50 backdrop-blur-[2px]">
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-2xl w-full max-h-[92vh] flex flex-col overflow-hidden animate-fade-in">
+            <div class="bg-[#1E3A5F] px-5 py-3.5 text-white flex items-center justify-between shrink-0">
+              <h3 class="text-base font-extrabold">📌 ${label} 전달 사항 수정</h3>
+              <button type="button" id="mClose" class="text-white/75 hover:text-white p-1">✕</button>
+            </div>
+            <div class="p-5 space-y-4 overflow-y-auto custom-scroll flex-1">
+              <div class="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-[11.5px] text-slate-600 leading-relaxed">
+                💡 <strong>강조 방법:</strong> 글자를 드래그한 뒤 아래 서식 버튼을 누르세요.
+                (<mark class="bg-[#FEF08A] text-slate-900 font-extrabold px-1 rounded">==형광펜==</mark> ·
+                <strong class="font-extrabold text-slate-900">**굵게**</strong> ·
+                <span class="text-[#DC2626] font-extrabold">!!빨간강조!!</span>)
+              </div>
+
+              <div class="space-y-1.5">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <label class="text-xs font-extrabold text-[#795500]">[초등] 전달 사항</label>
+                  <div class="flex items-center gap-1">
+                    <button type="button" data-fmt-target="ntElem" data-fmt="hl" class="px-2 py-1 rounded-lg text-[11px] font-extrabold bg-[#FEF08A] text-slate-900 border border-amber-300 hover:brightness-95 transition">🖍️ 형광펜</button>
+                    <button type="button" data-fmt-target="ntElem" data-fmt="bold" class="px-2 py-1 rounded-lg text-[11px] font-extrabold bg-slate-100 text-slate-800 border border-slate-300 hover:bg-slate-200 transition">B 굵게</button>
+                    <button type="button" data-fmt-target="ntElem" data-fmt="red" class="px-2 py-1 rounded-lg text-[11px] font-extrabold bg-red-50 text-[#DC2626] border border-red-200 hover:bg-red-100 transition">❗ 빨간강조</button>
+                  </div>
+                </div>
+                <textarea id="ntElem" rows="5" placeholder="초등 전달 사항을 입력하세요" class="w-full p-3 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#3B5998]">${esc(cur.e)}</textarea>
+                <div id="ntElemPreview" class="rounded-xl border border-[#FBC02D]/50 bg-[#FFFDF2] p-2.5 text-xs text-slate-700 leading-relaxed whitespace-pre-line"></div>
+              </div>
+
+              <div class="space-y-1.5">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <label class="text-xs font-extrabold text-[#0D47A1]">[중등] 전달 사항</label>
+                  <div class="flex items-center gap-1">
+                    <button type="button" data-fmt-target="ntMid" data-fmt="hl" class="px-2 py-1 rounded-lg text-[11px] font-extrabold bg-[#FEF08A] text-slate-900 border border-amber-300 hover:brightness-95 transition">🖍️ 형광펜</button>
+                    <button type="button" data-fmt-target="ntMid" data-fmt="bold" class="px-2 py-1 rounded-lg text-[11px] font-extrabold bg-slate-100 text-slate-800 border border-slate-300 hover:bg-slate-200 transition">B 굵게</button>
+                    <button type="button" data-fmt-target="ntMid" data-fmt="red" class="px-2 py-1 rounded-lg text-[11px] font-extrabold bg-red-50 text-[#DC2626] border border-red-200 hover:bg-red-100 transition">❗ 빨간강조</button>
+                  </div>
+                </div>
+                <textarea id="ntMid" rows="5" placeholder="중등 전달 사항을 입력하세요" class="w-full p-3 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#3B5998]">${esc(cur.m)}</textarea>
+                <div id="ntMidPreview" class="rounded-xl border border-[#64B5F6]/50 bg-[#F4FAFF] p-2.5 text-xs text-slate-700 leading-relaxed whitespace-pre-line"></div>
+              </div>
+            </div>
+            <div class="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex justify-end gap-2 shrink-0">
+              <button type="button" id="ntCancel" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold text-slate-600 hover:bg-slate-200">취소</button>
+              <button type="button" id="ntSave" class="px-5 py-2 rounded-xl text-xs sm:text-sm font-extrabold bg-[#1E3A5F] hover:bg-[#3B5998] text-white">저장</button>
+            </div>
+          </div>
+        </div>`;
+
+      const elemTa = root.querySelector('#ntElem');
+      const midTa = root.querySelector('#ntMid');
+      const elemPv = root.querySelector('#ntElemPreview');
+      const midPv = root.querySelector('#ntMidPreview');
+
+      function updatePreviews() {
+        elemPv.innerHTML = elemTa.value.trim() ? formatNoticeHtml(elemTa.value) : '<span class="text-slate-400">미리보기: 등록된 초등 전달 사항이 없습니다.</span>';
+        midPv.innerHTML = midTa.value.trim() ? formatNoticeHtml(midTa.value) : '<span class="text-slate-400">미리보기: 등록된 중등 전달 사항이 없습니다.</span>';
+      }
+      updatePreviews();
+      elemTa.addEventListener('input', updatePreviews);
+      midTa.addEventListener('input', updatePreviews);
+
+      root.querySelectorAll('[data-fmt-target]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const ta = root.querySelector('#' + btn.dataset.fmtTarget);
+          if (!ta) return;
+          if (btn.dataset.fmt === 'hl') wrapTextareaSelection(ta, '==', '==', '강조할 내용');
+          else if (btn.dataset.fmt === 'bold') wrapTextareaSelection(ta, '**', '**', '굵게 할 내용');
+          else if (btn.dataset.fmt === 'red') wrapTextareaSelection(ta, '!!', '!!', '중요 내용');
+          updatePreviews();
+        });
+      });
+
       root.querySelector('#mClose').addEventListener('click', closeModal);
       root.querySelector('#ntCancel').addEventListener('click', closeModal);
       root.querySelector('#mBackdrop').addEventListener('click', e => { if (e.target.id === 'mBackdrop') closeModal(); });
       root.querySelector('#ntSave').addEventListener('click', async () => {
         const btn = root.querySelector('#ntSave'); btn.disabled = true; btn.textContent = '저장 중...';
         try {
-          const eText = root.querySelector('#ntElem').value.trim(), mText = root.querySelector('#ntMid').value.trim();
+          const eText = elemTa.value.trim(), mText = midTa.value.trim();
           const res = await callApi('saveNotice', { ym, e: eText, m: mText });
           if (!res.ok) throw new Error(res.message);
           state.data.notices[ym] = { e: eText, m: mText };
