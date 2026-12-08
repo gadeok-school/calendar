@@ -419,6 +419,37 @@
       return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
     }
 
+    function buildDateRange(startIso, endIso, skipWeekends) {
+      if (!startIso) return { dates: [], error: '시작일을 선택해 주세요.' };
+      if (!endIso || endIso === startIso) {
+        if (skipWeekends && (getDow(startIso) === 0 || getDow(startIso) === 6)) {
+          return { dates: [], error: '선택한 날짜가 주말입니다. (주말 제외를 해제하거나 평일을 선택해 주세요)' };
+        }
+        return { dates: [startIso], error: '' };
+      }
+      if (endIso < startIso) {
+        return { dates: [], error: '종료일은 시작일보다 같거나 늦어야 합니다.' };
+      }
+      const dates = [];
+      let cur = startIso;
+      let guard = 0;
+      while (cur <= endIso) {
+        guard++;
+        if (guard > 120) {
+          return { dates: [], error: '연속 일정은 최대 120일 이내로만 한 번에 등록할 수 있습니다.' };
+        }
+        const dow = getDow(cur);
+        if (!skipWeekends || (dow !== 0 && dow !== 6)) {
+          dates.push(cur);
+        }
+        cur = addDays(cur, 1);
+      }
+      if (dates.length === 0) {
+        return { dates: [], error: '선택한 기간에 등록할 평일이 없습니다. (주말 제외 해제 가능)' };
+      }
+      return { dates, error: '' };
+    }
+
     function getDow(iso) {
       const [y, m, d] = iso.split('-').map(Number);
       return new Date(y, m - 1, d).getDay();
@@ -1569,9 +1600,13 @@
 
     function openEventModal(existingOrPreset) {
       const isEdit = !!(existingOrPreset && existingOrPreset.id);
+      const initDate = (existingOrPreset && existingOrPreset.date) || state.baseDate || todayIso();
       const form = {
         id: isEdit ? existingOrPreset.id : '',
-        date: (existingOrPreset && existingOrPreset.date) || state.baseDate || todayIso(),
+        date: initDate,
+        isRange: false,
+        endDate: initDate,
+        skipWeekends: true,
         side: (existingOrPreset && existingOrPreset.side) || '초등',
         title: (existingOrPreset && existingOrPreset.title) || '',
         rooms: (existingOrPreset && existingOrPreset.rooms) ? [...existingOrPreset.rooms] : [],
@@ -1584,9 +1619,20 @@
       const root = document.getElementById('modalRoot');
 
       function draw() {
-        const conflicts = findConflictsForCandidate(form.date, form.side, form.rooms, form.periods, form.joint, form.allowDup, form.id);
+        const rangeResult = (!isEdit && form.isRange)
+          ? buildDateRange(form.date, form.endDate, form.skipWeekends)
+          : { dates: form.date ? [form.date] : [], error: '' };
+        const targetDates = rangeResult.dates;
+        const targetDateSet = new Set(targetDates);
+
+        const conflicts = [];
+        targetDates.forEach(d => {
+          const hits = findConflictsForCandidate(d, form.side, form.rooms, form.periods, form.joint, form.allowDup, form.id);
+          hits.forEach(h => conflicts.push({ ...h, date: d }));
+        });
+
         const otherSide = form.side === '초등' ? '중등' : '초등';
-        const otherEvents = state.data.events.filter(e => e.date === form.date && e.side === otherSide && e.id !== form.id && !e.joint && !e.allowDup);
+        const otherEvents = state.data.events.filter(e => targetDateSet.has(e.date) && e.side === otherSide && e.id !== form.id && !e.joint && !e.allowDup);
 
         const otherBookedRooms = new Set();
         otherEvents.forEach(e => (e.rooms || []).forEach(r => otherBookedRooms.add(r)));
@@ -1605,16 +1651,51 @@
           });
         }
 
+        const saveBtnLabel = isEdit
+          ? '수정 저장'
+          : (form.isRange && targetDates.length > 1 ? `${targetDates.length}일 일괄 등록` : '등록 저장');
+
         root.innerHTML = `
           <div id="mBackdrop" class="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/50 backdrop-blur-[2px]">
             <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-xl w-full max-h-[92vh] flex flex-col overflow-hidden animate-fade-in">
-              <div class="bg-[#1E3A5F] px-5 py-3.5 text-white flex items-center justify-between shrink-0"><h3 class="text-base font-extrabold">${isEdit ? '개별 일정 수정 · 삭제' : '개별 일정 등록'}</h3><button type="button" id="mClose" class="text-white/75 hover:text-white p-1">✕</button></div>
+              <div class="bg-[#1E3A5F] px-5 py-3.5 text-white flex items-center justify-between shrink-0"><h3 class="text-base font-extrabold">${isEdit ? '개별 일정 수정 · 삭제' : '일정 등록'}</h3><button type="button" id="mClose" class="text-white/75 hover:text-white p-1">✕</button></div>
               <div class="p-4 sm:p-5 overflow-y-auto custom-scroll space-y-4 flex-1">
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div class="space-y-1"><label class="text-xs font-extrabold text-slate-600">날짜</label><input type="date" id="evDate" value="${esc(form.date)}" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white text-sm font-bold" /></div>
+                  <div class="space-y-1"><label class="text-xs font-extrabold text-slate-600">${!isEdit && form.isRange ? '시작일' : '날짜'}</label><input type="date" id="evDate" value="${esc(form.date)}" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white text-sm font-bold" /></div>
                   <div class="space-y-1"><label class="text-xs font-extrabold text-slate-600">학교급 선택</label><div class="grid grid-cols-2 gap-1.5"><button type="button" data-side="초등" class="py-2 rounded-xl text-xs font-extrabold border transition ${form.side === '초등' ? 'bg-[#FFF9C4] text-[#795500] border-[#FBC02D] ring-1 ring-[#FBC02D]' : 'bg-white text-slate-600 border-slate-300'}">초등</button><button type="button" data-side="중등" class="py-2 rounded-xl text-xs font-extrabold border transition ${form.side === '중등' ? 'bg-[#E3F2FD] text-[#0D47A1] border-[#64B5F6] ring-1 ring-[#64B5F6]' : 'bg-white text-slate-600 border-slate-300'}">중등</button></div></div>
                 </div>
-                <div class="space-y-1"><label class="text-xs font-extrabold text-slate-600">활동 내용</label><input type="text" id="evTitle" value="${esc(form.title)}" placeholder="예: 작가와의 만남(1-3교시/전교생/강당)" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-medium" /></div>
+
+                ${!isEdit ? `
+                <!-- ★ 여러 날 연속 등록 (시작일~종료일) -->
+                <div class="rounded-xl border ${form.isRange ? 'border-[#3B5998]/40 bg-[#EBF0F7]/45' : 'border-slate-200 bg-slate-50/75'} p-3 space-y-2.5 transition">
+                  <label class="flex items-center justify-between gap-2 cursor-pointer select-none">
+                    <span class="flex items-center gap-2 text-xs sm:text-sm font-extrabold text-[#1E3A5F]">
+                      <input type="checkbox" id="chkIsRange" ${form.isRange ? 'checked' : ''} class="w-4 h-4 rounded text-[#1E3A5F]" />
+                      📅 여러 날 연속 등록 <span class="font-medium text-slate-400 text-[11px]">(기말고사·방학·캠프 등)</span>
+                    </span>
+                    ${form.isRange && targetDates.length > 0 ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-extrabold bg-[#1E3A5F] text-white whitespace-nowrap">총 ${targetDates.length}일</span>` : ''}
+                  </label>
+                  ${form.isRange ? `
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-slate-200/80">
+                      <div class="space-y-1">
+                        <label class="text-[11px] font-extrabold text-slate-600">종료일</label>
+                        <input type="date" id="evEndDate" min="${esc(form.date)}" value="${esc(form.endDate)}" class="w-full px-3 py-1.5 rounded-xl border border-slate-300 bg-white text-sm font-bold" />
+                      </div>
+                      <div class="flex flex-col justify-end pb-1">
+                        <label class="inline-flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer select-none">
+                          <input type="checkbox" id="chkSkipWeekends" ${form.skipWeekends ? 'checked' : ''} class="w-4 h-4 rounded text-[#1E3A5F]" />
+                          주말(토·일) 제외하고 등록
+                        </label>
+                      </div>
+                    </div>
+                    ${rangeResult.error
+                      ? `<div class="text-xs font-bold text-[#B91C1C]">⚠️ ${esc(rangeResult.error)}</div>`
+                      : `<div class="text-[11px] text-slate-600">등록 예정: <strong class="text-[#1E3A5F]">${formatShortDate(targetDates[0])} ~ ${formatShortDate(targetDates[targetDates.length - 1])}</strong> (총 ${targetDates.length}일${form.skipWeekends ? ', 주말 제외' : ', 주말 포함'})</div>`}
+                  ` : ''}
+                </div>
+                ` : ''}
+
+                <div class="space-y-1"><label class="text-xs font-extrabold text-slate-600">활동 내용</label><input type="text" id="evTitle" value="${esc(form.title)}" placeholder="예: 기말고사(2학년), 작가와의 만남(1-3교시/강당)" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-medium" /></div>
                 <div class="space-y-1"><label class="text-xs font-extrabold text-slate-600">담당자</label><input type="text" id="evMgr" value="${esc(form.mgr)}" placeholder="예: 홍길동 (선택 입력)" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm" /></div>
                 <label class="flex items-start gap-2.5 p-3 rounded-xl border border-[#5EEAD4] bg-[#F0FDFA] cursor-pointer select-none"><input type="checkbox" id="chkJoint" ${form.joint ? 'checked' : ''} class="mt-0.5 w-4 h-4 rounded text-[#0F766E]" /><div><div class="text-xs sm:text-sm font-extrabold text-[#0F766E]">🤝 초·중 공동 행사 (중복 경고 제외)</div><div class="text-[11px] text-teal-700/80">입학식, 졸업식, 방학식 등 초·중이 함께 사용하는 행사</div></div></label>
                 ${!isEdit && form.joint ? `<label class="flex items-center gap-2 px-3 py-2 rounded-xl bg-teal-50/60 border border-teal-200 text-xs font-bold text-[#0F766E] cursor-pointer"><input type="checkbox" id="chkAddBoth" ${form.addBoth ? 'checked' : ''} class="w-4 h-4 rounded text-[#0F766E]" />${otherSide} 칸에도 동일 일정 함께 등록</label>` : ''}
@@ -1657,12 +1738,13 @@
                 ${conflicts.length > 0 ? `<div id="evConflictBox" class="rounded-2xl border-2 border-red-400 bg-[#FFF5F5] p-4 space-y-3"><div class="text-xs sm:text-sm font-extrabold text-[#B91C1C]">⚠️ 특별실 시간 중복이 감지되었습니다</div><ul class="text-xs font-semibold text-red-800 space-y-1 list-disc list-inside">${conflicts.map(c => {
                   const otherPd = formatPeriodsCompact(otherSide, c.event.periods);
                   const overlapNote = c.overlapInfo.unspecified ? '교시 미지정' : `겹침: ${c.overlapInfo.matchedA.join('·')}`;
-                  return `<li><strong>${c.rooms.join(', ')}</strong>: ${otherSide} 「${esc(c.event.title)}」${otherPd ? ' (' + otherPd + ')' : ''} <span class="text-red-600">[${overlapNote}]</span></li>`;
+                  const datePrefix = targetDates.length > 1 ? `<span class="text-red-900">[${formatShortDate(c.date)}]</span> ` : '';
+                  return `<li>${datePrefix}<strong>${c.rooms.join(', ')}</strong>: ${otherSide} 「${esc(c.event.title)}」${otherPd ? ' (' + otherPd + ')' : ''} <span class="text-red-600">[${overlapNote}]</span></li>`;
                 }).join('')}</ul><div class="pt-2 border-t border-red-200 space-y-2"><button type="button" id="btnSwitchJoint" class="w-full py-2 px-3 rounded-xl text-xs font-extrabold bg-[#0F766E] hover:bg-teal-800 text-white transition">🤝 초·중 공동 행사로 전환 (경고 즉시 해제)</button><label class="flex items-center gap-2 p-2.5 rounded-xl bg-white border border-red-200 cursor-pointer text-xs font-bold text-slate-700"><input type="checkbox" id="chkAllowDup" ${form.allowDup ? 'checked' : ''} class="w-4 h-4 rounded text-red-600" />시간대가 다르거나 사전 협의 완료 (중복 허용하여 등록)</label></div></div>` : ''}
               </div>
               <div class="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2 shrink-0">
                 ${isEdit ? '<button type="button" id="btnDelEv" class="px-3 py-1.5 rounded-xl text-xs font-bold text-red-600 hover:bg-red-50 border border-red-200 transition">🗑️ 삭제</button>' : '<span></span>'}
-                <div class="flex items-center gap-2"><button type="button" id="btnCancelEv" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold text-slate-600 hover:bg-slate-200">취소</button><button type="button" id="btnSaveEv" class="px-5 py-2 rounded-xl text-xs sm:text-sm font-extrabold bg-[#1E3A5F] hover:bg-[#3B5998] text-white shadow-sm transition">${isEdit ? '수정 저장' : '등록 저장'}</button></div>
+                <div class="flex items-center gap-2"><button type="button" id="btnCancelEv" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold text-slate-600 hover:bg-slate-200">취소</button><button type="button" id="btnSaveEv" class="px-5 py-2 rounded-xl text-xs sm:text-sm font-extrabold bg-[#1E3A5F] hover:bg-[#3B5998] text-white shadow-sm transition">${saveBtnLabel}</button></div>
               </div>
             </div>
           </div>`;
@@ -1670,7 +1752,26 @@
         root.querySelector('#mClose').addEventListener('click', closeModal);
         root.querySelector('#btnCancelEv').addEventListener('click', closeModal);
         root.querySelector('#mBackdrop').addEventListener('click', e => { if (e.target.id === 'mBackdrop') closeModal(); });
-        root.querySelector('#evDate').addEventListener('change', e => { form.date = e.target.value; draw(); });
+        root.querySelector('#evDate').addEventListener('change', e => {
+          form.date = e.target.value;
+          if (!form.endDate || form.endDate < form.date) form.endDate = form.date;
+          draw();
+        });
+        root.querySelector('#chkIsRange')?.addEventListener('change', e => {
+          form.isRange = e.target.checked;
+          if (form.isRange && (!form.endDate || form.endDate < form.date)) {
+            form.endDate = addDays(form.date, 2);
+          }
+          draw();
+        });
+        root.querySelector('#evEndDate')?.addEventListener('change', e => {
+          form.endDate = e.target.value;
+          draw();
+        });
+        root.querySelector('#chkSkipWeekends')?.addEventListener('change', e => {
+          form.skipWeekends = e.target.checked;
+          draw();
+        });
         root.querySelector('#evTitle').addEventListener('input', e => { form.title = e.target.value; });
         root.querySelector('#evMgr').addEventListener('input', e => { form.mgr = e.target.value; });
         root.querySelectorAll('[data-side]').forEach(b => b.addEventListener('click', () => {
@@ -1708,8 +1809,9 @@
 
         root.querySelector('#btnSaveEv').addEventListener('click', async () => {
           if (!form.date) { showToast('날짜를 선택해 주세요.', 'err'); return; }
+          if (!isEdit && form.isRange && rangeResult.error) { showToast(rangeResult.error, 'err'); return; }
           if (!form.title.trim()) { showToast('활동 내용을 입력해 주세요.', 'err'); return; }
-          if (findConflictsForCandidate(form.date, form.side, form.rooms, form.periods, form.joint, form.allowDup, form.id).length > 0) {
+          if (conflicts.length > 0) {
             const box = root.querySelector('#evConflictBox');
             if (box) { box.classList.remove('animate-shake'); void box.offsetWidth; box.classList.add('animate-shake'); }
             showToast('특별실 중복 경고를 해결해 주세요.', 'err'); return;
@@ -1723,17 +1825,27 @@
               const idx = state.data.events.findIndex(x => x.id === form.id);
               if (idx !== -1) state.data.events[idx] = unpackEvent(res.event);
               state.updatedAt = res.updatedAt || state.updatedAt;
+              updateSyncBadge(); closeModal(); renderAll();
+              showToast('수정 저장되었습니다.' + (state.mode !== 'local' ? ' (구글 시트 반영)' : ''), 'ok');
             } else {
-              const items = [{ date: form.date, side: form.side, title: form.title.trim(), rooms: packedRooms, mgr: form.mgr.trim(), joint: form.joint, allowDup: form.allowDup }];
-              if (form.joint && form.addBoth) items.push({ date: form.date, side: otherSide, title: form.title.trim(), rooms: packedRooms, mgr: form.mgr.trim(), joint: true, allowDup: false });
+              const items = [];
+              targetDates.forEach(d => {
+                items.push({ date: d, side: form.side, title: form.title.trim(), rooms: packedRooms, mgr: form.mgr.trim(), joint: form.joint, allowDup: form.allowDup });
+                if (form.joint && form.addBoth) {
+                  items.push({ date: d, side: otherSide, title: form.title.trim(), rooms: packedRooms, mgr: form.mgr.trim(), joint: true, allowDup: false });
+                }
+              });
               const res = await callApi('addEvent', { items });
               if (!res.ok) throw new Error(res.message);
               (res.events || []).forEach(ev => state.data.events.push(unpackEvent(ev)));
               state.updatedAt = res.updatedAt || state.updatedAt;
+              updateSyncBadge(); closeModal(); renderAll();
+              const msg = targetDates.length > 1
+                ? `${targetDates.length}일치 일정(총 ${items.length}건)을 저장했습니다.`
+                : '저장되었습니다.';
+              showToast(msg + (state.mode !== 'local' ? ' (구글 시트 반영)' : ''), 'ok');
             }
-            updateSyncBadge(); closeModal(); renderAll();
-            showToast('저장되었습니다.' + (state.mode !== 'local' ? ' (구글 시트 반영)' : ''), 'ok');
-          } catch (err) { showToast('저장 실패: ' + err.message, 'err'); btn.disabled = false; btn.textContent = isEdit ? '수정 저장' : '등록 저장'; }
+          } catch (err) { showToast('저장 실패: ' + err.message, 'err'); btn.disabled = false; btn.textContent = saveBtnLabel; }
         });
       }
       draw(); root.querySelector('#evTitle')?.focus();
