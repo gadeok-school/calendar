@@ -468,9 +468,20 @@
         .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
 
+    function stripZeroWidth(str) {
+      return String(str == null ? '' : str).replace(/^\u200B+/, '');
+    }
+
+    function safeSheetText(str) {
+      const clean = stripZeroWidth(str).trim();
+      if (!clean) return '';
+      return clean.startsWith('=') ? '\u200B' + clean : clean;
+    }
+
     function formatNoticeHtml(text) {
       if (!text) return '';
-      return esc(text)
+      return esc(stripZeroWidth(text))
+        .replace(/\[\[(.+?)\]\]/g, '<mark class="bg-[#FEF08A] text-slate-900 font-extrabold px-1 py-0.5 rounded">$1</mark>')
         .replace(/==(.+?)==/g, '<mark class="bg-[#FEF08A] text-slate-900 font-extrabold px-1 py-0.5 rounded">$1</mark>')
         .replace(/!!(.+?)!!/g, '<span class="text-[#DC2626] font-extrabold">$1</span>')
         .replace(/\*\*(.+?)\*\*/g, '<strong class="font-extrabold text-slate-900">$1</strong>');
@@ -1675,7 +1686,7 @@
         endDate: initDate,
         skipWeekends: true,
         side: (existingOrPreset && existingOrPreset.side) || '초등',
-        title: (existingOrPreset && existingOrPreset.title) || '',
+        title: stripZeroWidth((existingOrPreset && existingOrPreset.title) || ''),
         rooms: (existingOrPreset && existingOrPreset.rooms) ? [...existingOrPreset.rooms] : [],
         periods: (existingOrPreset && existingOrPreset.periods) ? [...existingOrPreset.periods] : [],
         mgr: (existingOrPreset && existingOrPreset.mgr) || '',
@@ -1772,7 +1783,7 @@
                     </div>
                   </div>
                   <input type="text" id="evTitle" value="${esc(form.title)}" placeholder="예: 기말고사(2학년), 작가와의 만남(1-3교시/강당)" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-medium" />
-                  <div id="evTitlePreview" class="${/(==|\*\*|!!)/.test(form.title) ? '' : 'hidden'} px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-700">미리보기: <span id="evTitlePreviewInner">${formatNoticeHtml(form.title)}</span></div>
+                  <div id="evTitlePreview" class="${/(\[\[|==|\*\*|!!)/.test(form.title) ? '' : 'hidden'} px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-700">미리보기: <span id="evTitlePreviewInner">${formatNoticeHtml(form.title)}</span></div>
                 </div>
                 <div class="space-y-1"><label class="text-xs font-extrabold text-slate-600">담당자</label><input type="text" id="evMgr" value="${esc(form.mgr)}" placeholder="예: 홍길동 (선택 입력)" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm" /></div>
                 <label class="flex items-start gap-2.5 p-3 rounded-xl border border-[#5EEAD4] bg-[#F0FDFA] cursor-pointer select-none"><input type="checkbox" id="chkJoint" ${form.joint ? 'checked' : ''} class="mt-0.5 w-4 h-4 rounded text-[#0F766E]" /><div><div class="text-xs sm:text-sm font-extrabold text-[#0F766E]">🤝 초·중 공동 행사 (중복 경고 제외)</div><div class="text-[11px] text-teal-700/80">입학식, 졸업식, 방학식 등 초·중이 함께 사용하는 행사</div></div></label>
@@ -1856,7 +1867,7 @@
         const syncTitlePreview = () => {
           const v = evTitleInp.value;
           form.title = v;
-          if (/(==|\*\*|!!)/.test(v)) {
+          if (/(\[\[|==|\*\*|!!)/.test(v)) {
             evTitlePv.classList.remove('hidden');
             evTitlePvInner.innerHTML = formatNoticeHtml(v);
           } else {
@@ -1865,7 +1876,7 @@
         };
         evTitleInp.addEventListener('input', syncTitlePreview);
         root.querySelectorAll('[data-ev-fmt]').forEach(btn => btn.addEventListener('click', () => {
-          if (btn.dataset.evFmt === 'hl') wrapTextareaSelection(evTitleInp, '==', '==', '강조');
+          if (btn.dataset.evFmt === 'hl') wrapTextareaSelection(evTitleInp, '[[', ']]', '강조');
           else if (btn.dataset.evFmt === 'bold') wrapTextareaSelection(evTitleInp, '**', '**', '중요');
           else if (btn.dataset.evFmt === 'red') wrapTextareaSelection(evTitleInp, '!!', '!!', '필독');
           syncTitlePreview();
@@ -1917,7 +1928,7 @@
           const packedRooms = packRoomsWithPeriods(form.rooms, form.periods);
           try {
             if (isEdit) {
-              const res = await callApi('updateEvent', { id: form.id, date: form.date, side: form.side, title: form.title.trim(), rooms: packedRooms, mgr: form.mgr.trim(), joint: form.joint, allowDup: form.allowDup });
+              const res = await callApi('updateEvent', { id: form.id, date: form.date, side: form.side, title: safeSheetText(form.title), rooms: packedRooms, mgr: form.mgr.trim(), joint: form.joint, allowDup: form.allowDup });
               if (!res.ok) throw new Error(res.message);
               const idx = state.data.events.findIndex(x => x.id === form.id);
               if (idx !== -1) state.data.events[idx] = unpackEvent(res.event);
@@ -1927,9 +1938,9 @@
             } else {
               const items = [];
               targetDates.forEach(d => {
-                items.push({ date: d, side: form.side, title: form.title.trim(), rooms: packedRooms, mgr: form.mgr.trim(), joint: form.joint, allowDup: form.allowDup });
+                items.push({ date: d, side: form.side, title: safeSheetText(form.title), rooms: packedRooms, mgr: form.mgr.trim(), joint: form.joint, allowDup: form.allowDup });
                 if (form.joint && form.addBoth) {
-                  items.push({ date: d, side: otherSide, title: form.title.trim(), rooms: packedRooms, mgr: form.mgr.trim(), joint: true, allowDup: false });
+                  items.push({ date: d, side: otherSide, title: safeSheetText(form.title), rooms: packedRooms, mgr: form.mgr.trim(), joint: true, allowDup: false });
                 }
               });
               const res = await callApi('addEvent', { items });
@@ -1949,7 +1960,8 @@
     }
 
     function openNoticeModal(ym) {
-      const cur = state.data.notices[ym] || { e: '', m: '' };
+      const rawCur = state.data.notices[ym] || { e: '', m: '' };
+      const cur = { e: stripZeroWidth(rawCur.e), m: stripZeroWidth(rawCur.m) };
       const label = `${Number(ym.slice(0, 4))}년 ${Number(ym.slice(5, 7))}월`;
       const root = document.getElementById('modalRoot');
       root.innerHTML = `
@@ -1962,7 +1974,7 @@
             <div class="p-5 space-y-4 overflow-y-auto custom-scroll flex-1">
               <div class="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-[11.5px] text-slate-600 leading-relaxed">
                 💡 <strong>강조 방법:</strong> 글자를 드래그한 뒤 아래 서식 버튼을 누르세요.
-                (<mark class="bg-[#FEF08A] text-slate-900 font-extrabold px-1 rounded">==형광펜==</mark> ·
+                (<mark class="bg-[#FEF08A] text-slate-900 font-extrabold px-1 rounded">[[형광펜]]</mark> ·
                 <strong class="font-extrabold text-slate-900">**굵게**</strong> ·
                 <span class="text-[#DC2626] font-extrabold">!!빨간강조!!</span>)
               </div>
@@ -2017,7 +2029,7 @@
         btn.addEventListener('click', () => {
           const ta = root.querySelector('#' + btn.dataset.fmtTarget);
           if (!ta) return;
-          if (btn.dataset.fmt === 'hl') wrapTextareaSelection(ta, '==', '==', '강조할 내용');
+          if (btn.dataset.fmt === 'hl') wrapTextareaSelection(ta, '[[', ']]', '강조할 내용');
           else if (btn.dataset.fmt === 'bold') wrapTextareaSelection(ta, '**', '**', '굵게 할 내용');
           else if (btn.dataset.fmt === 'red') wrapTextareaSelection(ta, '!!', '!!', '중요 내용');
           updatePreviews();
@@ -2030,7 +2042,7 @@
       root.querySelector('#ntSave').addEventListener('click', async () => {
         const btn = root.querySelector('#ntSave'); btn.disabled = true; btn.textContent = '저장 중...';
         try {
-          const eText = elemTa.value.trim(), mText = midTa.value.trim();
+          const eText = safeSheetText(elemTa.value), mText = safeSheetText(midTa.value);
           const res = await callApi('saveNotice', { ym, e: eText, m: mText });
           if (!res.ok) throw new Error(res.message);
           state.data.notices[ym] = { e: eText, m: mText };
