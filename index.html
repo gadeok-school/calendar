@@ -481,22 +481,38 @@
     function formatNoticeHtml(text) {
       if (!text) return '';
       return esc(stripZeroWidth(text))
-        .replace(/\[\[(.+?)\]\]/g, '<mark class="bg-[#FEF08A] text-slate-900 font-extrabold px-1 py-0.5 rounded">$1</mark>')
-        .replace(/==(.+?)==/g, '<mark class="bg-[#FEF08A] text-slate-900 font-extrabold px-1 py-0.5 rounded">$1</mark>')
-        .replace(/!!(.+?)!!/g, '<span class="text-[#DC2626] font-extrabold">$1</span>')
-        .replace(/\*\*(.+?)\*\*/g, '<strong class="font-extrabold text-slate-900">$1</strong>');
+        .replace(/\[\[([\s\S]+?)\]\]/g, '<mark class="bg-[#FEF08A] text-slate-900 font-extrabold px-1 py-0.5 rounded box-decoration-clone">$1</mark>')
+        .replace(/==([\s\S]+?)==/g, '<mark class="bg-[#FEF08A] text-slate-900 font-extrabold px-1 py-0.5 rounded box-decoration-clone">$1</mark>')
+        .replace(/!!([\s\S]+?)!!/g, '<span class="text-[#DC2626] font-extrabold">$1</span>')
+        .replace(/\*\*([\s\S]+?)\*\*/g, '<strong class="font-extrabold text-slate-900">$1</strong>');
     }
 
     function wrapTextareaSelection(textarea, prefix, suffix, placeholder) {
       const start = textarea.selectionStart;
       const end = textarea.selectionEnd;
       const val = textarea.value;
-      const selected = val.slice(start, end) || placeholder;
-      textarea.value = val.slice(0, start) + prefix + selected + suffix + val.slice(end);
+      const raw = val.slice(start, end);
+      if (!raw) {
+        textarea.value = val.slice(0, start) + prefix + placeholder + suffix + val.slice(end);
+        textarea.focus();
+        const newStart = start + prefix.length;
+        textarea.setSelectionRange(newStart, newStart + placeholder.length);
+        return;
+      }
+      const lead = (raw.match(/^[\r\n]+/) || [''])[0];
+      const trail = (raw.match(/[\r\n]+$/) || [''])[0];
+      const core = raw.slice(lead.length, raw.length - trail.length);
+      if (!core) {
+        textarea.value = val.slice(0, start) + prefix + placeholder + suffix + val.slice(end);
+        textarea.focus();
+        const newStart = start + prefix.length;
+        textarea.setSelectionRange(newStart, newStart + placeholder.length);
+        return;
+      }
+      textarea.value = val.slice(0, start) + lead + prefix + core + suffix + trail + val.slice(end);
       textarea.focus();
-      const newStart = start + prefix.length;
-      const newEnd = newStart + selected.length;
-      textarea.setSelectionRange(newStart, newEnd);
+      const newStart = start + lead.length + prefix.length;
+      textarea.setSelectionRange(newStart, newStart + core.length);
     }
 
     function showToast(msg, type) {
